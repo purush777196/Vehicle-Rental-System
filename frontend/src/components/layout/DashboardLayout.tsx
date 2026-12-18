@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '../common/BrandLogo';
 import { DemoRoleSelector } from '../common/DemoRoleSelector';
+import { FloatingCompareBar } from '../common/FloatingCompareBar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DASHBOARD_NAVIGATION } from '../../config/navigation';
 import { ROLE_DEFINITIONS, type UserRole } from '../../config/roles';
@@ -288,6 +289,7 @@ export const DashboardLayout: React.FC<{ role: UserRole }> = ({ role }) => {
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
           <Outlet />
         </main>
+        {role === 'CUSTOMER' && <FloatingCompareBar />}
       </div>
 
       <ConfirmDialog

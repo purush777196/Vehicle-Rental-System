@@ -180,13 +180,14 @@ export const useMockRepository = create<MockRepositoryState>()(
 
       toggleCompare: (vehicleId) =>
         set((state) => {
-          if (state.compareVehicleIds.includes(vehicleId)) {
-            return { compareVehicleIds: state.compareVehicleIds.filter((id) => id !== vehicleId) };
+          const deduped = Array.from(new Set(state.compareVehicleIds));
+          if (deduped.includes(vehicleId)) {
+            return { compareVehicleIds: deduped.filter((id) => id !== vehicleId) };
           }
-          if (state.compareVehicleIds.length >= 4) {
-            return { compareVehicleIds: [...state.compareVehicleIds.slice(1), vehicleId] };
+          if (deduped.length >= 4) {
+            return { compareVehicleIds: deduped };
           }
-          return { compareVehicleIds: [...state.compareVehicleIds, vehicleId] };
+          return { compareVehicleIds: [...deduped, vehicleId] };
         }),
 
       clearCompare: () => set({ compareVehicleIds: [] }),
