@@ -1,52 +1,145 @@
-import React, { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, CreditCard, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { addDays, differenceInHours, format, isBefore, isValid, parseISO, startOfDay } from 'date-fns';
+import {
+  AlertCircle,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  MapPin,
+  ShieldCheck,
+  UserPlus,
+} from 'lucide-react';
+import { ENV } from '../../config/env';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
+import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
+import { bookingService, generateUniqueBookingReference } from '../../services/bookingService';
+import { isApprovedActiveVehicle } from '../../services/vehicleService';
+import type { Booking } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
+import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Stepper } from '../../components/ui/RatingStars';
-import { BOOKING_ADDONS, calculateBookingPrice, INSURANCE_PLANS } from '../../utils/bookingCalculator';
-import { formatINR } from '../../utils/formatters';
+import {
+  ADDITIONAL_DRIVER_DAILY_RATE,
+  BOOKING_ADDONS,
+  calculateBookingPrice,
+  INSURANCE_PLANS,
+} from '../../utils/bookingCalculator';
+import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
+import { formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
 const STEPS = [
-  { label: 'Select Vehicle', description: 'Pick car, SUV, EV or bike' },
-  { label: 'Dates & Add-ons', description: 'Check availability & extras' },
-  { label: 'Review & Pay', description: 'Simulated INR checkout' },
-  { label: 'Confirmed', description: 'Booking ref & OTP' },
+  { label: 'Vehicle Selection', description: 'Vehicle & locations' },
+  { label: 'Rental Schedule', description: 'Dates & availability' },
+  { label: 'Rental Options', description: 'Driver, insurance & extras' },
+  { label: 'Booking Review', description: 'Summary & terms' },
+  { label: 'Confirmation', description: 'Reference & status' },
 ];
+
+function formatDurationLabel(pickupIso: string, returnIso: string): string {
+  const start = parseISO(pickupIso);
+  const end = parseISO(returnIso);
+  if (!isValid(start) || !isValid(end)) return '';
+  const totalHours = differenceInHours(end, start);
+  if (totalHours <= 0) return '';
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days === 0) return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  if (hours === 0) return `${days} ${days === 1 ? 'day' : 'days'} (${totalHours} hrs)`;
+  return `${days} ${days === 1 ? 'day' : 'days'}, ${hours} ${hours === 1 ? 'hr' : 'hrs'}`;
+}
 
 export const CustomerBookingWizardPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
-  const { vehicles, coupons, checkVehicleAvailability, createBooking, addPayment } = useMockRepository();
+  const { vehicles, branches, customers, bookings, coupons, addPayment } = useMockRepository();
+
+  const todayStart = useMemo(() => startOfDay(new Date()), []);
+  const defaultPickup = useMemo(
+    () => `${format(addDays(todayStart, 2), 'yyyy-MM-dd')}T09:00`,
+    [todayStart]
+  );
+  const defaultReturn = useMemo(
+    () => `${format(addDays(todayStart, 4), 'yyyy-MM-dd')}T09:00`,
+    [todayStart]
+  );
 
   const availableVehicles = useMemo(
-    () => vehicles.filter((v) => !v.archived && v.status !== 'MAINTENANCE' && v.status !== 'INACTIVE'),
-    [vehicles]
+    () =>
+      vehicles.filter(
+        (v) => isApprovedActiveVehicle(v) && (v.status === 'AVAILABLE' || v.id === searchParams.get('vehicleId'))
+      ),
+    [vehicles, searchParams]
   );
 
   const initialVehId = searchParams.get('vehicleId') || availableVehicles[0]?.id || '';
+  const initialVehicle = availableVehicles.find((v) => v.id === initialVehId) || availableVehicles[0];
+
   const [step, setStep] = useState(0);
-  const [vehicleId, setVehicleId] = useState(initialVehId);
-  const [pickupDate, setPickupDate] = useState(searchParams.get('pickup') || '2026-12-22T09:00');
-  const [returnDate, setReturnDate] = useState(searchParams.get('return') || '2026-12-24T09:00');
+  const [stepError, setStepError] = useState('');
+
+  // Step 1 state
+  const [vehicleId, setVehicleId] = useState(initialVehicle?.id || '');
   const [durationType, setDurationType] = useState<'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY'>('DAILY');
+  const [pickupLocation, setPickupLocation] = useState(initialVehicle?.locationName || '');
+  const [returnLocation, setReturnLocation] = useState(initialVehicle?.locationName || '');
+
+  // Step 2 state
+  const [pickupDate, setPickupDate] = useState(searchParams.get('pickup') || defaultPickup);
+  const [returnDate, setReturnDate] = useState(searchParams.get('return') || defaultReturn);
+  const [availResult, setAvailResult] = useState<AvailabilityCheckResult>({ available: true });
+  const [checkingAvail, setCheckingAvail] = useState(false);
+
+  // Step 3 state
+  const [additionalDriver, setAdditionalDriver] = useState(false);
+  const [additionalDriverName, setAdditionalDriverName] = useState('');
   const [selectedAddons, setSelectedAddons] = useState<string[]>(['gps']);
   const [insurancePlan, setInsurancePlan] = useState<'BASIC' | 'STANDARD' | 'ZERO_DEP'>('STANDARD');
   const [couponCode, setCouponCode] = useState('');
+
+  // Step 4 & 5 state
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'NET_BANKING' | 'CARD_SIMULATED'>('UPI');
-  const [createdRef, setCreatedRef] = useState<{ ref: string; otp: string } | null>(null);
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
+  const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
 
   const vehicle = availableVehicles.find((v) => v.id === vehicleId) || availableVehicles[0];
-  const matchedCoupon = coupons.find((c) => c.active && c.code.toUpperCase() === couponCode.trim().toUpperCase());
 
-  const avail = vehicle
-    ? checkVehicleAvailability(vehicle.id, pickupDate, returnDate)
-    : { available: false, conflictRef: 'NO_VEHICLE' };
+  const customerProfile = useMemo(() => {
+    const cid = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
+    return customers.find((c) => c.id === cid) || customers[0];
+  }, [customers, currentUser?.id]);
+
+  const locationOptions = useMemo(() => {
+    const set = new Set<string>();
+    if (vehicle?.locationName) set.add(vehicle.locationName);
+    for (const b of branches) {
+      set.add(`${b.name}, ${b.city}`);
+    }
+    return Array.from(set);
+  }, [branches, vehicle?.locationName]);
+
+  const handleVehicleChange = (nextId: string) => {
+    setVehicleId(nextId);
+    const nextVeh = availableVehicles.find((v) => v.id === nextId);
+    if (nextVeh) {
+      setPickupLocation(nextVeh.locationName);
+      setReturnLocation(nextVeh.locationName);
+    }
+    setStepError('');
+  };
+
+  const matchedCoupon = coupons.find(
+    (c) => c.active && c.code.toUpperCase() === couponCode.trim().toUpperCase()
+  );
 
   const quote = vehicle
     ? calculateBookingPrice({
@@ -55,120 +148,274 @@ export const CustomerBookingWizardPage: React.FC = () => {
         returnDate,
         durationType,
         selectedAddonIds: selectedAddons,
+        additionalDriver,
         insurancePlan,
-        couponDiscountPercent: matchedCoupon?.discountType === 'PERCENT' ? matchedCoupon.discountValue : undefined,
-        couponFlatDiscount: matchedCoupon?.discountType === 'FLAT' ? matchedCoupon.discountValue : undefined,
+        couponDiscountPercent:
+          matchedCoupon?.discountType === 'PERCENT' ? matchedCoupon.discountValue : undefined,
+        couponFlatDiscount:
+          matchedCoupon?.discountType === 'FLAT' ? matchedCoupon.discountValue : undefined,
       })
     : null;
+
+  const isScheduleInPast = useMemo(() => {
+    if (!pickupDate) return false;
+    const start = parseISO(pickupDate);
+    return isValid(start) && isBefore(start, todayStart);
+  }, [pickupDate, todayStart]);
+
+  useEffect(() => {
+    if (!vehicle || !quote?.validDates || isScheduleInPast) {
+      setAvailResult({ available: false, reason: quote?.errorMessage || 'Invalid schedule.' });
+      return;
+    }
+
+    let active = true;
+    setCheckingAvail(true);
+    availabilityService
+      .checkAvailability(vehicle.id, pickupDate, returnDate)
+      .then((res) => {
+        if (active) setAvailResult(res);
+      })
+      .catch((err) => {
+        if (active) {
+          setAvailResult({
+            available: false,
+            reason: err instanceof Error ? err.message : 'Unable to check availability.',
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setCheckingAvail(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [vehicle, pickupDate, returnDate, quote?.validDates, quote?.errorMessage, isScheduleInPast]);
+
+  // Redirect to My Bookings after confirmation screen
+  useEffect(() => {
+    if (step !== 4 || !createdBooking) return;
+    const timer = window.setTimeout(() => {
+      navigate('/customer/bookings');
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [step, createdBooking, navigate]);
 
   const toggleAddon = (id: string) => {
     setSelectedAddons((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const handleConfirmBooking = () => {
-    if (!vehicle || !quote || !quote.validDates) return;
-    if (!avail.available) {
-      toast.error(`Selected vehicle has an overlapping reservation (${avail.conflictRef}).`);
+  const handleNextStep = () => {
+    setStepError('');
+
+    if (step === 0) {
+      if (!vehicle) {
+        setStepError('Please select an available vehicle.');
+        return;
+      }
+      if (!pickupLocation.trim() || !returnLocation.trim()) {
+        setStepError('Please select both pickup and return locations.');
+        return;
+      }
+      setStep(1);
       return;
     }
 
-    const bookingId = `bkg-${Date.now()}`;
-    const refCode = `DS-2026-${String(Math.floor(2000 + Math.random() * 7999))}`;
-    const otp = String(Math.floor(1000 + Math.random() * 8999));
-
-    const res = createBooking({
-      id: bookingId,
-      referenceCode: refCode,
-      vehicleId: vehicle.id,
-      vehicleName: vehicle.name,
-      vehicleCategory: vehicle.category,
-      vehicleRegistration: vehicle.registrationNumber,
-      customerId: currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01',
-      customerName: currentUser?.name || 'Aarav Sharma',
-      customerPhone: '+91 97220 00000',
-      ownerId: vehicle.ownerId,
-      branchId: vehicle.branchId,
-      pickupLocation: vehicle.locationName,
-      returnLocation: vehicle.locationName,
-      pickupDate: new Date(pickupDate).toISOString(),
-      returnDate: new Date(returnDate).toISOString(),
-      durationType,
-      durationUnits: quote.durationUnits,
-      status: 'PENDING',
-      paymentStatus: 'PAID',
-      addons: selectedAddons,
-      insurancePlan,
-      baseAmount: quote.baseAmount,
-      addonsAmount: quote.addonsAmount,
-      insuranceAmount: quote.insuranceAmount,
-      discountAmount: quote.discountAmount,
-      taxAmount: quote.taxAmount,
-      securityDeposit: quote.securityDeposit,
-      lateFeeAmount: 0,
-      damageChargeAmount: 0,
-      totalAmount: quote.totalPayable,
-      couponCode: matchedCoupon?.code,
-      createdAt: new Date().toISOString(),
-      otpCode: otp,
-      timeline: [
-        {
-          status: 'PENDING',
-          timestamp: new Date().toISOString(),
-          actor: currentUser?.name || 'Aarav Sharma',
-          note: 'Booking submitted with simulated upfront payment',
-        },
-      ],
-    });
-
-    if (!res.ok) {
-      toast.error(res.error || 'Could not create booking.');
+    if (step === 1) {
+      if (isScheduleInPast) {
+        setStepError('Pickup date cannot be in the past.');
+        return;
+      }
+      if (!quote?.validDates) {
+        setStepError(quote?.errorMessage || 'Please provide valid pickup and return dates.');
+        return;
+      }
+      if (!availResult.available) {
+        setStepError(
+          availResult.reason || `Selected vehicle is unavailable (${availResult.conflictRef || 'CONFLICT'}).`
+        );
+        return;
+      }
+      setStep(2);
       return;
     }
 
-    addPayment({
-      id: `pay-${Date.now()}`,
-      invoiceNumber: `INV-DS-26-${Math.floor(6000 + Math.random() * 3999)}`,
-      bookingId,
-      bookingRef: refCode,
-      customerId: currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01',
-      customerName: currentUser?.name || 'Aarav Sharma',
-      ownerId: vehicle.ownerId,
-      type: 'RENTAL_PAYMENT',
-      method: paymentMethod,
-      amount: quote.totalPayable,
-      taxAmount: quote.taxAmount,
-      commissionAmount: Math.round(quote.baseAmount * 0.15),
-      status: 'SUCCESS',
-      createdAt: new Date().toISOString(),
-      referenceId: `SIM-PAY-${Date.now()}`,
-      notes: 'Simulated customer checkout payment (Demo Mode)',
-    });
-
-    setCreatedRef({ ref: refCode, otp });
-    setStep(3);
-    toast.success(`Booking ${refCode} submitted! Owner/Manager can now review and confirm.`);
+    if (step === 2) {
+      if (additionalDriver && additionalDriverName.trim().length < 2) {
+        setStepError('Enter the additional driver full name (at least 2 characters).');
+        return;
+      }
+      setStep(3);
+    }
   };
+
+  const handlePrevStep = () => {
+    setStepError('');
+    setStep((prev) => Math.max(0, prev - 1));
+  };
+
+  const handleSubmitBooking = async () => {
+    if (submitting || submitLockRef.current || createdBooking) return;
+    setStepError('');
+
+    if (!vehicle || !quote || !quote.validDates) {
+      setStepError('Booking schedule or vehicle details are incomplete.');
+      return;
+    }
+    if (!availResult.available) {
+      setStepError(availResult.reason || 'Vehicle is no longer available for selected dates.');
+      return;
+    }
+    if (!acceptTerms) {
+      setStepError('You must accept the rental Terms & Conditions and Cancellation Policy.');
+      return;
+    }
+
+    submitLockRef.current = true;
+    setSubmitting(true);
+
+    try {
+      const bookingId = `bkg-${Date.now()}`;
+      const existingRefs = new Set(bookings.map((b) => b.referenceCode));
+      const refCode = generateUniqueBookingReference(existingRefs);
+      const otp = String(Math.floor(1000 + Math.random() * 8999));
+
+      const customerId = customerProfile?.id || (currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01');
+      const customerName = customerProfile?.name || currentUser?.name || 'Aarav Sharma';
+      const customerPhone = customerProfile?.phone || '+91 97220 00000';
+
+      const newBooking: Booking = {
+        id: bookingId,
+        referenceCode: refCode,
+        vehicleId: vehicle.id,
+        vehicleName: vehicle.name,
+        vehicleCategory: vehicle.category,
+        vehicleRegistration: vehicle.registrationNumber,
+        customerId,
+        customerName,
+        customerPhone,
+        ownerId: vehicle.ownerId,
+        branchId: vehicle.branchId,
+        pickupLocation,
+        returnLocation,
+        pickupDate: new Date(pickupDate).toISOString(),
+        returnDate: new Date(returnDate).toISOString(),
+        durationType,
+        durationUnits: quote.durationUnits,
+        status: 'PENDING',
+        paymentStatus: 'PAID',
+        addons: selectedAddons,
+        additionalDriver,
+        additionalDriverName: additionalDriver ? additionalDriverName.trim() : undefined,
+        insurancePlan,
+        baseAmount: quote.baseAmount,
+        addonsAmount: quote.addonsAmount + quote.additionalDriverAmount,
+        insuranceAmount: quote.insuranceAmount,
+        discountAmount: quote.discountAmount,
+        taxAmount: quote.taxAmount,
+        securityDeposit: quote.securityDeposit,
+        lateFeeAmount: 0,
+        damageChargeAmount: 0,
+        totalAmount: quote.totalPayable,
+        couponCode: matchedCoupon?.code,
+        createdAt: new Date().toISOString(),
+        otpCode: otp,
+        timeline: [
+          {
+            status: 'PENDING',
+            timestamp: new Date().toISOString(),
+            actor: customerName,
+            note: ENV.USE_MOCK_API
+              ? 'Demo booking submitted for manager approval'
+              : 'Booking submitted for review',
+          },
+        ],
+      };
+
+      const res = await bookingService.createBooking(newBooking);
+      if (!res.ok || !res.booking) {
+        const message = res.error || 'Could not submit booking request.';
+        setStepError(message);
+        toast.error(message);
+        submitLockRef.current = false;
+        return;
+      }
+
+      if (ENV.USE_MOCK_API) {
+        addPayment({
+          id: `pay-${Date.now()}`,
+          invoiceNumber: `INV-DS-26-${Math.floor(6000 + Math.random() * 3999)}`,
+          bookingId: res.booking.id,
+          bookingRef: res.booking.referenceCode,
+          customerId,
+          customerName,
+          ownerId: vehicle.ownerId,
+          type: 'RENTAL_PAYMENT',
+          method: paymentMethod,
+          amount: quote.totalPayable,
+          taxAmount: quote.taxAmount,
+          commissionAmount: Math.round(quote.baseAmount * 0.15),
+          status: 'SUCCESS',
+          createdAt: new Date().toISOString(),
+          referenceId: `SIM-PAY-${Date.now()}`,
+          notes: 'Simulated customer checkout payment (Demo Mode)',
+        });
+      }
+
+      setCreatedBooking(res.booking);
+      setStep(4);
+      toast.success(`Booking ${res.booking.referenceCode} submitted (Status: PENDING)!`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to submit booking.';
+      setStepError(message);
+      toast.error(message);
+      submitLockRef.current = false;
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const durationLabel = quote?.validDates ? formatDurationLabel(pickupDate, returnDate) : '';
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Multi-Step Booking Wizard"
-        subtitle="Real-time availability check, INR breakdown, and simulated checkout connected to all dashboards."
+        subtitle={
+          ENV.USE_MOCK_API
+            ? 'Demo Booking Mode: availability checks, INR breakdown, and manager sync run against the local repository.'
+            : 'Complete your reservation with real-time availability and pricing verification.'
+        }
       />
 
       <Card>
         <Stepper steps={STEPS} currentStep={step} />
       </Card>
 
+      {stepError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 p-3.5 text-xs text-[#DC2626] font-medium"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>{stepError}</span>
+        </div>
+      )}
+
+      {/* Step 1 – Vehicle Selection */}
       {step === 0 && vehicle && (
         <Card className="space-y-5">
-          <h2 className="text-lg font-bold">Step 1: Select Vehicle</h2>
+          <h2 className="text-lg font-bold">Step 1: Vehicle Selection & Locations</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1.5">Choose Vehicle</label>
+              <label htmlFor="wizard-vehicle" className="block text-xs font-semibold uppercase text-slate-500 mb-1.5">
+                Selected Vehicle
+              </label>
               <select
+                id="wizard-vehicle"
                 value={vehicleId}
-                onChange={(e) => setVehicleId(e.target.value)}
+                onChange={(e) => handleVehicleChange(e.target.value)}
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
               >
                 {availableVehicles.map((v) => (
@@ -179,8 +426,11 @@ export const CustomerBookingWizardPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1.5">Rental Plan</label>
+              <label htmlFor="wizard-plan" className="block text-xs font-semibold uppercase text-slate-500 mb-1.5">
+                Rental Plan
+              </label>
               <select
+                id="wizard-plan"
                 value={durationType}
                 onChange={(e) => setDurationType(e.target.value as typeof durationType)}
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
@@ -192,62 +442,231 @@ export const CustomerBookingWizardPage: React.FC = () => {
               </select>
             </div>
           </div>
-          <div className="flex items-center gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-            <img src={vehicle.images[0]} alt={vehicle.name} className="h-20 w-32 object-cover rounded-xl shrink-0" />
-            <div className="text-sm">
-              <p className="font-bold">{vehicle.name}</p>
-              <p className="text-xs text-slate-500">{vehicle.locationName} • {vehicle.registrationNumber}</p>
-              <p className="text-xs text-[#2563EB] font-semibold mt-1">
-                Deposit: {formatINR(vehicle.pricing.securityDeposit)}
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <img
+              src={vehicle.images[0] || CATEGORY_IMAGE_MAP[vehicle.category]}
+              alt={vehicle.name}
+              className="h-24 w-full sm:w-36 object-cover rounded-xl shrink-0"
+            />
+            <div className="text-sm space-y-1 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-bold text-slate-900 dark:text-white">{vehicle.name}</p>
+                <StatusBadge status={vehicle.status} />
+              </div>
+              <p className="text-xs text-slate-500">
+                {vehicle.brand} • {vehicle.category} • {vehicle.fuelType} • {vehicle.transmission} • {vehicle.registrationNumber}
               </p>
+              <div className="flex flex-wrap gap-4 pt-1 text-xs">
+                <span className="font-bold text-[#2563EB]">{formatINR(vehicle.pricing.dailyRate)}/day</span>
+                <span className="text-slate-500">Hourly: {formatINR(vehicle.pricing.hourlyRate)}</span>
+                <span className="text-slate-500">Security Deposit: {formatINR(vehicle.pricing.securityDeposit)}</span>
+              </div>
             </div>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="wizard-pickup-loc" className="block text-xs font-semibold uppercase text-slate-500 mb-1.5">
+                Pickup Location
+              </label>
+              <select
+                id="wizard-pickup-loc"
+                value={pickupLocation}
+                onChange={(e) => setPickupLocation(e.target.value)}
+                className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+              >
+                {locationOptions.map((loc) => (
+                  <option key={`p-${loc}`} value={loc}>
+                    {loc}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="wizard-return-loc" className="block text-xs font-semibold uppercase text-slate-500 mb-1.5">
+                Return Location
+              </label>
+              <select
+                id="wizard-return-loc"
+                value={returnLocation}
+                onChange={(e) => setReturnLocation(e.target.value)}
+                className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+              >
+                {locationOptions.map((loc) => (
+                  <option key={`r-${loc}`} value={loc}>
+                    {loc}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="flex justify-end">
-            <Button onClick={() => setStep(1)}>Continue to Dates & Add-ons</Button>
+            <Button type="button" onClick={handleNextStep}>
+              Continue
+            </Button>
           </div>
         </Card>
       )}
 
+      {/* Step 2 – Rental Schedule */}
       {step === 1 && vehicle && (
-        <Card className="space-y-6">
-          <h2 className="text-lg font-bold">Step 2: Dates, Availability & Add-ons</h2>
+        <Card className="space-y-5">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <Calendar className="h-5 w-5 text-[#2563EB]" /> Step 2: Rental Schedule
+          </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Pickup Date & Time</label>
+              <label htmlFor="wizard-pickup-date" className="block text-xs font-semibold uppercase text-slate-500 mb-1">
+                Pickup Date & Time
+              </label>
               <input
+                id="wizard-pickup-date"
                 type="datetime-local"
                 value={pickupDate}
-                onChange={(e) => setPickupDate(e.target.value)}
+                onChange={(e) => {
+                  setStepError('');
+                  setPickupDate(e.target.value);
+                }}
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Return Date & Time</label>
+              <label htmlFor="wizard-return-date" className="block text-xs font-semibold uppercase text-slate-500 mb-1">
+                Return Date & Time
+              </label>
               <input
+                id="wizard-return-date"
                 type="datetime-local"
                 value={returnDate}
-                onChange={(e) => setReturnDate(e.target.value)}
+                onChange={(e) => {
+                  setStepError('');
+                  setReturnDate(e.target.value);
+                }}
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
               />
             </div>
           </div>
 
           <div
+            role="status"
             className={`p-3 rounded-xl text-xs font-semibold ${
-              avail.available && quote?.validDates
+              !isScheduleInPast && availResult.available && quote?.validDates
                 ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
                 : 'bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300'
             }`}
           >
-            {!quote?.validDates
-              ? quote?.errorMessage
-              : avail.available
-                ? 'Vehicle is available for your selected schedule.'
-                : `Schedule conflict detected (${avail.conflictRef}). Choose different dates or another vehicle.`}
+            {isScheduleInPast
+              ? 'Pickup date cannot be in the past.'
+              : !quote?.validDates
+                ? quote?.errorMessage
+                : checkingAvail
+                  ? 'Checking schedule availability...'
+                  : availResult.available
+                    ? 'Vehicle is available for your selected rental schedule.'
+                    : availResult.reason || `Schedule conflict detected (${availResult.conflictRef}).`}
           </div>
 
+          {!isScheduleInPast && quote?.validDates && (
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
+                <Clock className="h-4 w-4 text-[#2563EB]" /> Total Rental Duration:{' '}
+                <strong className="text-slate-900 dark:text-white" data-testid="wizard-duration">
+                  {durationLabel}
+                </strong>
+              </span>
+              <span className="font-bold text-[#2563EB] tabular-nums">
+                Base Estimate: {formatINR(quote.baseAmount)}
+              </span>
+            </div>
+          )}
+
+          <div className="flex justify-between">
+            <Button type="button" variant="outline" onClick={handlePrevStep}>
+              Previous
+            </Button>
+            <Button
+              type="button"
+              onClick={handleNextStep}
+              disabled={isScheduleInPast || !quote?.validDates || !availResult.available || checkingAvail}
+            >
+              Continue
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {/* Step 3 – Rental Options */}
+      {step === 2 && vehicle && (
+        <Card className="space-y-6">
+          <h2 className="text-lg font-bold">Step 3: Rental Options & Protection</h2>
+
+          {/* Additional Driver */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={additionalDriver}
+                onChange={(e) => {
+                  setAdditionalDriver(e.target.checked);
+                  setStepError('');
+                }}
+                className="mt-1 accent-[#2563EB]"
+              />
+              <div className="flex-1 text-xs">
+                <div className="flex justify-between font-bold text-slate-900 dark:text-white">
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserPlus className="h-4 w-4 text-[#2563EB]" /> Additional Driver Option
+                  </span>
+                  <span>{formatINR(ADDITIONAL_DRIVER_DAILY_RATE)}/day</span>
+                </div>
+                <p className="text-slate-500 mt-0.5">
+                  Authorize a second verified driver (valid Driving Licence required at handover).
+                </p>
+              </div>
+            </label>
+            {additionalDriver && (
+              <Input
+                label="Additional Driver Full Name"
+                placeholder="Enter co-driver full name"
+                value={additionalDriverName}
+                onChange={(e) => setAdditionalDriverName(e.target.value)}
+              />
+            )}
+          </div>
+
+          {/* Insurance Package */}
           <div className="space-y-3">
-            <h3 className="text-sm font-bold">Optional Add-ons</h3>
+            <h3 className="text-sm font-bold">Insurance Package</h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {INSURANCE_PLANS.map((plan) => (
+                <button
+                  key={plan.id}
+                  type="button"
+                  aria-pressed={insurancePlan === plan.id}
+                  onClick={() => setInsurancePlan(plan.id)}
+                  className={`text-left p-4 rounded-xl border transition-all ${
+                    insurancePlan === plan.id
+                      ? 'border-[#2563EB] bg-blue-50/50 dark:bg-blue-950/30'
+                      : 'border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="flex justify-between items-center text-sm font-bold">
+                    <span>{plan.name}</span>
+                    <span className="text-[#2563EB]">
+                      {plan.dailyPrice === 0 ? 'Free' : `${formatINR(plan.dailyPrice)}/d`}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">{plan.description}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Add-ons */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-bold">Available Rental Add-ons</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {BOOKING_ADDONS.map((addon) => {
                 const checked = selectedAddons.includes(addon.id);
@@ -255,7 +674,9 @@ export const CustomerBookingWizardPage: React.FC = () => {
                   <label
                     key={addon.id}
                     className={`p-3.5 rounded-xl border cursor-pointer flex items-start gap-3 ${
-                      checked ? 'border-[#2563EB] bg-blue-50/40 dark:bg-blue-950/20' : 'border-slate-200 dark:border-slate-800'
+                      checked
+                        ? 'border-[#2563EB] bg-blue-50/40 dark:bg-blue-950/20'
+                        : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
                     <input
@@ -277,60 +698,86 @@ export const CustomerBookingWizardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-3">
-            <h3 className="text-sm font-bold">Insurance Plan</h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {INSURANCE_PLANS.map((plan) => (
-                <button
-                  key={plan.id}
-                  type="button"
-                  onClick={() => setInsurancePlan(plan.id)}
-                  className={`text-left p-4 rounded-xl border transition-all ${
-                    insurancePlan === plan.id
-                      ? 'border-[#2563EB] bg-blue-50/50 dark:bg-blue-950/30'
-                      : 'border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  <div className="flex justify-between items-center text-sm font-bold">
-                    <span>{plan.name}</span>
-                    <span className="text-[#2563EB]">{plan.dailyPrice === 0 ? 'Free' : `${formatINR(plan.dailyPrice)}/d`}</span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1">{plan.description}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex justify-between">
-            <Button variant="outline" onClick={() => setStep(0)}>Back</Button>
-            <Button disabled={!avail.available || !quote?.validDates} onClick={() => setStep(2)}>
-              Review Price Breakdown
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      {step === 2 && vehicle && quote && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <Card className="lg:col-span-7 space-y-5">
-            <h2 className="text-lg font-bold">Step 3: Promo Coupon & Simulated Payment</h2>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={couponCode}
-                onChange={(e) => setCouponCode(e.target.value)}
-                placeholder="Apply coupon (e.g. DRIVE10, FIRSTTRIP)"
-                className="flex-1 h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm uppercase"
-              />
-            </div>
+          {/* Promo Coupon */}
+          <div className="space-y-1.5">
+            <label htmlFor="wizard-coupon" className="block text-xs font-semibold uppercase text-slate-500">
+              Promo Coupon (Optional)
+            </label>
+            <input
+              id="wizard-coupon"
+              type="text"
+              value={couponCode}
+              onChange={(e) => setCouponCode(e.target.value)}
+              placeholder="Apply coupon (e.g. DRIVE10, FIRSTTRIP)"
+              className="w-full sm:w-80 h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm uppercase"
+            />
             {matchedCoupon && (
               <p className="text-xs text-[#16A34A] font-semibold">
                 Coupon {matchedCoupon.code} applied ({matchedCoupon.description})
               </p>
             )}
+          </div>
+
+          <div className="flex justify-between">
+            <Button type="button" variant="outline" onClick={handlePrevStep}>
+              Previous
+            </Button>
+            <Button type="button" onClick={handleNextStep}>
+              Continue
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {/* Step 4 – Booking Review */}
+      {step === 3 && vehicle && quote && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Card className="lg:col-span-7 space-y-5">
+            <h2 className="text-lg font-bold">Step 4: Booking Review & Terms</h2>
+
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+              <p className="font-bold uppercase tracking-wider text-slate-500">Customer Information</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <p>
+                  <span className="text-slate-500">Name:</span>{' '}
+                  <strong>{customerProfile?.name || currentUser?.name || 'Aarav Sharma'}</strong>
+                </p>
+                <p>
+                  <span className="text-slate-500">Email:</span>{' '}
+                  <strong>{customerProfile?.email || currentUser?.email || 'aarav.sharma@example.in'}</strong>
+                </p>
+                <p>
+                  <span className="text-slate-500">Mobile:</span>{' '}
+                  <strong>{customerProfile?.phone || '+91 97220 00000'}</strong>
+                </p>
+                <p className="flex items-center gap-1.5">
+                  <span className="text-slate-500">KYC Status:</span>
+                  <StatusBadge status={customerProfile?.verificationStatus || 'VERIFIED'} />
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+              <p className="font-bold uppercase tracking-wider text-slate-500">Vehicle & Rental Schedule</p>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">
+                {vehicle.name} ({vehicle.registrationNumber})
+              </p>
+              <p className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                <MapPin className="h-3.5 w-3.5 text-[#2563EB]" /> Pickup: {pickupLocation} • Return: {returnLocation}
+              </p>
+              <p className="text-slate-600 dark:text-slate-300">
+                {formatDateTime(pickupDate)} → {formatDateTime(returnDate)} ({durationLabel})
+              </p>
+              <p className="text-slate-500">
+                Insurance: <strong>{insurancePlan}</strong>
+                {additionalDriver ? ` • Additional Driver: ${additionalDriverName}` : ''}
+              </p>
+            </div>
 
             <div className="space-y-2">
-              <p className="text-xs font-bold uppercase text-slate-500">Simulated Payment Mode (No Real Card Charged)</p>
+              <p className="text-xs font-bold uppercase text-slate-500">
+                {ENV.USE_MOCK_API ? 'Simulated Payment Method (Demo Booking)' : 'Payment Method'}
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
                   { id: 'UPI', label: 'Simulated UPI' },
@@ -342,7 +789,9 @@ export const CustomerBookingWizardPage: React.FC = () => {
                     type="button"
                     onClick={() => setPaymentMethod(m.id as typeof paymentMethod)}
                     className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-                      paymentMethod === m.id ? 'border-[#2563EB] bg-blue-50 dark:bg-blue-950/30 text-[#2563EB]' : 'border-slate-200 dark:border-slate-800'
+                      paymentMethod === m.id
+                        ? 'border-[#2563EB] bg-blue-50 dark:bg-blue-950/30 text-[#2563EB]'
+                        : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
                     <CreditCard className="h-4 w-4" /> {m.label}
@@ -351,54 +800,123 @@ export const CustomerBookingWizardPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-              <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>Demo notice: Do not enter real card details. Real payment gateway integration happens via Spring Boot backend.</span>
-            </div>
+            {ENV.USE_MOCK_API && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>
+                  Demo Booking Notice: Pricing, availability lock, and payment are simulated locally. Production bookings enforce Spring Security ownership, server-side pricing, and PostgreSQL concurrency checks.
+                </span>
+              </div>
+            )}
+
+            <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptTerms}
+                onChange={(e) => {
+                  setAcceptTerms(e.target.checked);
+                  setStepError('');
+                }}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#2563EB]"
+              />
+              <span>
+                I accept the{' '}
+                <Link to="/terms" className="text-[#2563EB] font-semibold hover:underline">
+                  Rental Terms & Conditions
+                </Link>{' '}
+                and{' '}
+                <Link to="/cancellation-policy" className="text-[#2563EB] font-semibold hover:underline">
+                  Cancellation Policy
+                </Link>
+                .
+              </span>
+            </label>
 
             <div className="flex justify-between pt-2">
-              <Button variant="outline" onClick={() => setStep(1)}>Back</Button>
-              <Button onClick={handleConfirmBooking}>Confirm & Pay (Simulated)</Button>
+              <Button type="button" variant="outline" onClick={handlePrevStep} disabled={submitting}>
+                Previous
+              </Button>
+              <Button type="button" loading={submitting} onClick={() => void handleSubmitBooking()}>
+                Confirm & Submit Booking
+              </Button>
             </div>
           </Card>
 
-          <Card className="lg:col-span-5 space-y-3 text-sm">
-            <h3 className="font-bold text-base">INR Charge Summary</h3>
+          <Card className="lg:col-span-5 space-y-3 text-sm h-fit">
+            <h3 className="font-bold text-base">Itemized Rental Charges</h3>
             <div className="space-y-2 text-xs border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div className="flex justify-between"><span>Base Rental ({quote.billableDays} days)</span><span>{formatINR(quote.baseAmount)}</span></div>
+              <div className="flex justify-between">
+                <span>Base Rental ({quote.billableDays} days)</span>
+                <span className="tabular-nums">{formatINR(quote.baseAmount)}</span>
+              </div>
               {quote.weekendSurcharge > 0 && (
-                <div className="flex justify-between"><span>Weekend Surcharge</span><span>{formatINR(quote.weekendSurcharge)}</span></div>
+                <div className="flex justify-between">
+                  <span>Weekend Surcharge</span>
+                  <span className="tabular-nums">{formatINR(quote.weekendSurcharge)}</span>
+                </div>
               )}
-              <div className="flex justify-between"><span>Selected Add-ons</span><span>{formatINR(quote.addonsAmount)}</span></div>
-              <div className="flex justify-between"><span>Insurance ({insurancePlan})</span><span>{formatINR(quote.insuranceAmount)}</span></div>
+              <div className="flex justify-between">
+                <span>Selected Add-ons</span>
+                <span className="tabular-nums">{formatINR(quote.addonsAmount)}</span>
+              </div>
+              {quote.additionalDriverAmount > 0 && (
+                <div className="flex justify-between">
+                  <span>Additional Driver</span>
+                  <span className="tabular-nums">{formatINR(quote.additionalDriverAmount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span>Insurance ({insurancePlan})</span>
+                <span className="tabular-nums">{formatINR(quote.insuranceAmount)}</span>
+              </div>
               {quote.discountAmount > 0 && (
-                <div className="flex justify-between text-[#16A34A]"><span>Discount</span><span>-{formatINR(quote.discountAmount)}</span></div>
+                <div className="flex justify-between text-[#16A34A]">
+                  <span>Discount</span>
+                  <span className="tabular-nums">-{formatINR(quote.discountAmount)}</span>
+                </div>
               )}
-              <div className="flex justify-between"><span>GST (18%)</span><span>{formatINR(quote.taxAmount)}</span></div>
+              <div className="flex justify-between">
+                <span>GST (18%)</span>
+                <span className="tabular-nums">{formatINR(quote.taxAmount)}</span>
+              </div>
             </div>
             <div className="flex justify-between font-extrabold text-base">
-              <span>Total Payable Now</span>
+              <span>Total Charges</span>
               <span className="text-[#2563EB] tabular-nums">{formatINR(quote.totalPayable)}</span>
             </div>
-            <p className="text-xs text-slate-500">Refundable Deposit at Handover: {formatINR(quote.securityDeposit)}</p>
+            <div className="flex justify-between text-xs text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
+              <span>Refundable Security Deposit</span>
+              <span className="font-semibold tabular-nums">{formatINR(quote.securityDeposit)}</span>
+            </div>
           </Card>
         </div>
       )}
 
-      {step === 3 && createdRef && (
-        <Card className="text-center py-10 space-y-4">
+      {/* Step 5 – Booking Confirmation */}
+      {step === 4 && createdBooking && (
+        <Card className="text-center py-10 space-y-4" data-testid="booking-confirmation-screen">
           <CheckCircle2 className="h-14 w-14 text-[#16A34A] mx-auto" />
-          <h2 className="text-2xl font-extrabold">Booking Confirmed in Demo Repository!</h2>
+          <div className="flex items-center justify-center gap-2">
+            <h2 className="text-2xl font-extrabold">
+              {ENV.USE_MOCK_API ? 'Demo Booking Submitted!' : 'Booking Request Submitted!'}
+            </h2>
+            <StatusBadge status={createdBooking.status} />
+          </div>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            Reference: <strong className="font-mono text-[#2563EB]">{createdRef.ref}</strong> • Pickup OTP:{' '}
-            <strong className="font-mono">{createdRef.otp}</strong>
+            Booking Reference:{' '}
+            <strong className="font-mono text-[#2563EB]" data-testid="booking-reference-code">
+              {createdBooking.referenceCode}
+            </strong>{' '}
+            • Handover OTP: <strong className="font-mono">{createdBooking.otpCode}</strong>
           </p>
           <p className="text-xs text-slate-500 max-w-lg mx-auto">
-            This booking is now visible in the Vehicle Owner, Booking Manager, Operations, and Finance dashboards.
+            Your reservation for <strong>{createdBooking.vehicleName}</strong> is currently{' '}
+            <strong>{createdBooking.status}</strong> and synchronized with the Booking Manager & Customer Dashboard. Redirecting to My Bookings...
           </p>
           <div className="flex justify-center gap-3 pt-2">
-            <Button onClick={() => navigate('/customer/bookings')}>View My Bookings</Button>
-            <Button variant="outline" onClick={() => setStep(0)}>Book Another</Button>
+            <Button type="button" onClick={() => navigate('/customer/bookings')}>
+              View My Bookings
+            </Button>
           </div>
         </Card>
       )}

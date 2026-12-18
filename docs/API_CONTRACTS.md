@@ -130,3 +130,13 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 
 ### Concurrency & Revalidation Rules
 - Frontend calendar checks are UX previews only; the backend **must** revalidate availability inside a PostgreSQL transaction (`SELECT ... FOR UPDATE` or exclusion constraint) before confirming any booking.
+
+## Pending Backend Integration: Multi-Step Booking Wizard (`POST /api/bookings`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot booking controller. Frontend `bookingService.createBooking` posts to `POST /api/bookings` when `VITE_USE_MOCK_API=false` and creates clearly labeled demo bookings via `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoint & Guarantees
+- `POST /api/bookings`: Creates a new reservation with initial status `PENDING` and a server-generated unique `referenceCode`.
+- **Authenticated Ownership:** Derive `customerId` strictly from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`); never trust client-submitted `customerId`.
+- **Server-Side Pricing:** Recompute base rental, add-ons, additional driver charge, insurance, coupon discounts, 18% GST, and security deposit on the server rather than trusting client-computed totals.
+- **Transactional Concurrency Control:** Lock the vehicle row / date interval in PostgreSQL (`SELECT ... FOR UPDATE` or `EXCLUDE USING gist`) to prevent overlapping bookings and duplicate submissions.

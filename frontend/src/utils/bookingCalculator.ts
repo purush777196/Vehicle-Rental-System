@@ -61,12 +61,15 @@ export const INSURANCE_PLANS: InsurancePlan[] = [
   },
 ];
 
+export const ADDITIONAL_DRIVER_DAILY_RATE = 200;
+
 export interface PriceCalculationInput {
   vehicle: Vehicle;
   pickupDate: string;
   returnDate: string;
   durationType: 'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
   selectedAddonIds: string[];
+  additionalDriver?: boolean;
   insurancePlan: 'BASIC' | 'STANDARD' | 'ZERO_DEP';
   couponDiscountPercent?: number;
   couponFlatDiscount?: number;
@@ -80,6 +83,7 @@ export interface PriceCalculationResult {
   baseAmount: number;
   weekendSurcharge: number;
   addonsAmount: number;
+  additionalDriverAmount: number;
   insuranceAmount: number;
   discountAmount: number;
   taxAmount: number;
@@ -118,6 +122,7 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
       baseAmount: 0,
       weekendSurcharge: 0,
       addonsAmount: 0,
+      additionalDriverAmount: 0,
       insuranceAmount: 0,
       discountAmount: 0,
       taxAmount: 0,
@@ -158,11 +163,13 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
     return sum + (addon ? addon.dailyPrice : 0);
   }, 0);
   const addonsAmount = addonsDaily * rawDays;
+  const additionalDriverAmount = input.additionalDriver ? ADDITIONAL_DRIVER_DAILY_RATE * rawDays : 0;
 
   const plan = INSURANCE_PLANS.find((p) => p.id === input.insurancePlan) ?? INSURANCE_PLANS[0];
   const insuranceAmount = plan.dailyPrice * rawDays;
 
-  const subtotalBeforeDiscount = baseAmount + weekendSurcharge + addonsAmount + insuranceAmount;
+  const subtotalBeforeDiscount =
+    baseAmount + weekendSurcharge + addonsAmount + additionalDriverAmount + insuranceAmount;
 
   const vehicleDiscount = Math.round((baseAmount * (input.vehicle.pricing.discountPercent || 0)) / 100);
   const couponPercentDiscount = input.couponDiscountPercent
@@ -183,6 +190,7 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
     baseAmount: Math.round(baseAmount),
     weekendSurcharge,
     addonsAmount,
+    additionalDriverAmount,
     insuranceAmount,
     discountAmount: Math.round(discountAmount),
     taxAmount,

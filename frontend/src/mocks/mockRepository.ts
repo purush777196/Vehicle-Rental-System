@@ -261,6 +261,22 @@ export const useMockRepository = create<MockRepositoryState>()(
       },
 
       createBooking: (booking) => {
+        const duplicate = get().bookings.find(
+          (b) =>
+            b.vehicleId === booking.vehicleId &&
+            b.customerId === booking.customerId &&
+            b.pickupDate === booking.pickupDate &&
+            b.returnDate === booking.returnDate &&
+            b.status !== 'CANCELLED' &&
+            b.status !== 'REJECTED'
+        );
+        if (duplicate) {
+          return {
+            ok: false,
+            error: `Duplicate booking detected (${duplicate.referenceCode}).`,
+          };
+        }
+
         const check = get().checkVehicleAvailability(booking.vehicleId, booking.pickupDate, booking.returnDate);
         if (!check.available && !booking.waitlisted) {
           return {
@@ -270,6 +286,15 @@ export const useMockRepository = create<MockRepositoryState>()(
         }
         set((state) => ({
           bookings: [booking, ...state.bookings],
+          customers: state.customers.map((c) =>
+            c.id === booking.customerId
+              ? {
+                  ...c,
+                  totalBookings: c.totalBookings + 1,
+                  totalSpend: c.totalSpend + booking.totalAmount,
+                }
+              : c
+          ),
           vehicles: state.vehicles.map((v) =>
             v.id === booking.vehicleId && !booking.waitlisted ? { ...v, status: 'RESERVED' } : v
           ),
