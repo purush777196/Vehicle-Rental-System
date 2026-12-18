@@ -7,7 +7,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | Service File | Base Endpoint | Planned Operations |
 |---|---|---|
 | `authService.ts` | `/api/auth` | `POST /login`, `POST /logout`, `POST /register`, `GET /check-email`, `POST /forgot-password`, `POST /verify-otp` |
-| `userService.ts` | `/api/users`, `/api/customers` | `GET /customers/me`, `PUT /customers/me`, `GET /customers`, `PATCH /customers/{id}`, `GET /users/staff` |
+| `userService.ts` | `/api/users`, `/api/customers` | `GET /customers/me`, `PUT /customers/me`, `POST /customers/me/driving-licence`, `GET /customers`, `PATCH /customers/{id}`, `GET /users/staff` |
 | `ownerService.ts` | `/api/owners` | `GET /owners`, `GET /owners/{id}/vehicles`, `POST /vehicles` |
 | `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (with query filters), `GET /vehicles/{id}` |
 | `bookingService.ts` | `/api/bookings` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status` |
@@ -76,3 +76,17 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 ### Security Guarantees Required
 - Never store plaintext passwords or sensitive JWT/refresh tokens in browser `localStorage` or `sessionStorage`.
 - On `401 Unauthorized` responses from protected endpoints, `apiClient.ts` triggers `expireSession()` so expired sessions redirect cleanly to `/login`.
+
+## Pending Backend Integration: Driving Licence Upload & Verification
+
+> **Status:** Pending — `backend/` does not yet contain the shared Spring Boot document & KYC verification service. Frontend `userService.submitDrivingLicence` stores fictional document metadata labels only (never real identity document binaries or data URLs in `localStorage`) when `VITE_USE_MOCK_API=true`, and sends `multipart/form-data` to `POST /api/customers/me/driving-licence` when `VITE_USE_MOCK_API=false`.
+
+### Endpoints
+- `POST /api/customers/me/driving-licence` (`multipart/form-data`): Accepts `licenceNumber`, `issueDate`, `expiryDate`, `category`, `frontDocument`, and `backDocument`.
+- Server-side validation:
+  - Enforce allowed MIME types & magic bytes (`image/jpeg`, `image/png`, `application/pdf`) and max 5 MB per file.
+  - Enforce non-expired `expiryDate > today` and `issueDate <= today`.
+  - Store uploaded documents in private object storage (S3/MinIO) with pre-signed short-lived access URLs for Operations/Admin review.
+- Ownership & Verification Integrity:
+  - Derive customer identity strictly from the authenticated Spring Security principal (`@PreAuthorize("hasRole('CUSTOMER')")`).
+  - Always set `verificationStatus = PENDING` on submission; customers must never be able to approve or override their own verification status (`VERIFIED` / `REJECTED` transitions are restricted to `OPERATIONS_STAFF` / `SUPER_ADMIN`).

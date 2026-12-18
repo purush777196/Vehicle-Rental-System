@@ -17,14 +17,14 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '../../components/common/PageHeader';
-import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Switch } from '../../components/ui/Switch';
 import { Skeleton } from '../../components/ui/Skeleton';
-import { userService } from '../../services/userService';
+import { getEffectiveVerificationStatus, userService } from '../../services/userService';
+import { DrivingLicenceSection, DrivingLicenceStatusCard } from './DrivingLicenceSection';
 import { useAppStore } from '../../store/appStore';
 import type { CustomerProfile, CustomerProfileUpdatePayload } from '../../types/domain';
 import { formatDate } from '../../utils/formatters';
@@ -340,7 +340,7 @@ export const CustomerProfilePage: React.FC = () => {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <StatusBadge status={profile.verificationStatus} />
+              <StatusBadge status={getEffectiveVerificationStatus(profile)} />
               {!isEditing && (
                 <Button
                   type="button"
@@ -499,25 +499,15 @@ export const CustomerProfilePage: React.FC = () => {
             </div>
           )}
 
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
-            <FileUploadPreview label="Driving Licence Upload Preview" initialFileName={profile.licencePreviewLabel} />
-          </div>
         </Card>
 
         <Card className="lg:col-span-5 space-y-5">
-          <div className="space-y-2">
-            <h2 className="text-base font-bold">KYC & Licence Details</h2>
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Licence Number</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white">{profile.drivingLicenceNumber}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Valid Until</span>
-                <span className="font-semibold text-slate-900 dark:text-white">{formatDate(profile.drivingLicenceExpiry)}</span>
-              </div>
-            </div>
-          </div>
+          <DrivingLicenceStatusCard
+            profile={profile}
+            onRequestResubmit={() => {
+              document.getElementById('driving-licence')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          />
 
           <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800">
             <h2 className="text-base font-bold">Saved Payment Placeholders</h2>
@@ -536,6 +526,13 @@ export const CustomerProfilePage: React.FC = () => {
           </div>
         </Card>
       </div>
+
+      <DrivingLicenceSection
+        profile={profile}
+        onUpdated={(updated) => {
+          setProfile(updated);
+        }}
+      />
     </div>
   );
 };
