@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CheckCircle2, Eye, EyeOff, KeyRound, Mail, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
@@ -27,6 +27,8 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
+  const registeredEmail = (location.state as { registeredEmail?: string } | null)?.registeredEmail;
   const loginUser = useAppStore((s) => s.loginUser);
 
   const {
@@ -35,7 +37,10 @@ export const LoginPage: React.FC = () => {
     formState: { errors },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: 'aarav.sharma@example.in', password: 'DemoPassword@1' },
+    defaultValues: {
+      email: registeredEmail || 'aarav.sharma@example.in',
+      password: registeredEmail ? '' : 'DemoPassword@1',
+    },
   });
 
   const onSubmit = async (values: LoginFormValues) => {
@@ -63,6 +68,18 @@ export const LoginPage: React.FC = () => {
             Simulated frontend authentication. Real JWT & Spring Security validation will be enforced by the future Java backend.
           </p>
         </div>
+
+        {registeredEmail && (
+          <div
+            role="status"
+            className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2 font-medium"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
+            <span>
+              Account created for <strong>{registeredEmail}</strong>. Please sign in to continue.
+            </span>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 text-xs text-[#DC2626] font-medium">
@@ -104,14 +121,37 @@ export const LoginPage: React.FC = () => {
   );
 };
 
-const registerSchema = z.object({
-  name: z.string().min(2, 'Full name is required'),
-  email: z.string().email('Valid email required'),
-  phone: z.string().min(10, 'Valid 10-digit Indian phone number required'),
-  city: z.string().min(2, 'City is required'),
-  businessName: z.string().optional(),
-  password: z.string().min(8, 'Minimum 8 characters required'),
-});
+const MOBILE_REGEX = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
+
+const registerSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Full name must be at least 2 characters')
+      .max(100, 'Full name must not exceed 100 characters'),
+    email: z.string().trim().email('Enter a valid email address'),
+    phone: z
+      .string()
+      .trim()
+      .regex(MOBILE_REGEX, 'Enter a valid 10-digit Indian mobile number (e.g. +91 9876543210)'),
+    city: z.string().trim().optional(),
+    businessName: z.string().trim().optional(),
+    password: z
+      .string()
+      .min(8, 'Password must be at least 8 characters')
+      .regex(/[A-Z]/, 'Password must include at least one uppercase letter')
+      .regex(/[a-z]/, 'Password must include at least one lowercase letter')
+      .regex(/[0-9]/, 'Password must include at least one number'),
+    confirmPassword: z.string().min(1, 'Please confirm your password'),
+    acceptTerms: z.boolean().refine((val) => val === true, {
+      message: 'You must accept the Terms and Conditions to register',
+    }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: 'Passwords do not match',
+    path: ['confirmPassword'],
+  });
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
@@ -132,131 +172,260 @@ export const RegisterPage: React.FC = () => {
   const initialRole = searchParams.get('role') === 'VEHICLE_OWNER' ? 'VEHICLE_OWNER' : 'CUSTOMER';
   const [accountType, setAccountType] = useState<'CUSTOMER' | 'VEHICLE_OWNER'>(initialRole);
   const [showPass, setShowPass] = useState(false);
-  const [step, setStep] = useState<'FORM' | 'VERIFY' | 'DONE'>('FORM');
-  const [otpInput, setOtpInput] = useState('4829');
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
-  const loginUser = useAppStore((s) => s.loginUser);
 
   const {
     register,
     watch,
+    setError,
+    clearErrors,
     handleSubmit,
     formState: { errors },
-  } = useForm<RegisterFormValues>({ resolver: zodResolver(registerSchema) });
+  } = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: {
+      name: '',
+      email: '',
+      phone: '',
+      city: '',
+      businessName: '',
+      password: '',
+      confirmPassword: '',
+      acceptTerms: false,
+    },
+  });
 
   const pwValue = watch('password') || '';
   const strength = getPasswordStrength(pwValue);
 
-  const onSubmit = async (data: RegisterFormValues) => {
-    const res = await authService.register({
-      name: data.name,
-      email: data.email,
-      phone: data.phone,
-      city: data.city,
-      role: accountType,
-      businessName: data.businessName,
-    });
-    loginUser(res.user);
-    setStep('VERIFY');
-    toast.success('Account created! Please complete simulated email & OTP verification.');
-  };
-
-  const handleVerifyOtp = async () => {
-    const res = await authService.verifyOtp(otpInput);
-    if (res.verified) {
-      setStep('DONE');
-      toast.success('Verification complete!');
-    } else {
-      toast.error('Enter at least 4 digits for demo OTP verification.');
+  const handleEmailBlur = async (email: string) => {
+    const trimmed = email.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return;
+    try {
+      const available = await authService.checkEmailAvailable(trimmed);
+      if (!available) {
+        setError('email', {
+          type: 'manual',
+          message: 'An account with this email address already exists.',
+        });
+      } else {
+        clearErrors('email');
+      }
+    } catch {
+      // Ignore transient pre-check errors; submit handler performs authoritative check
     }
   };
+
+  const onSubmit = async (data: RegisterFormValues) => {
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      await authService.register({
+        name: data.name,
+        email: data.email,
+        phone: data.phone,
+        password: data.password,
+        city: data.city,
+        role: accountType,
+        businessName: data.businessName,
+        acceptedTerms: data.acceptTerms,
+      });
+      toast.success('Registration successful! Please sign in with your new account.');
+      navigate('/login', {
+        replace: true,
+        state: { registeredEmail: data.email.trim().toLowerCase() },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to complete registration. Please try again.';
+      setErrorMsg(message);
+      if (/email|exists|duplicate/i.test(message)) {
+        setError('email', { type: 'manual', message });
+      }
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const emailField = register('email');
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 py-10">
       <Card className="space-y-6">
         <div className="space-y-1">
-          <h1 className="text-2xl font-extrabold">Create DriveSphere Account</h1>
-          <p className="text-xs text-slate-500">Join as a renter or list your fleet as a verified partner.</p>
+          <BrandLogo />
+          <h1 className="text-2xl font-extrabold pt-2">Create DriveSphere Account</h1>
+          <p className="text-xs text-slate-500">
+            Join as a renter or list your fleet as a verified partner.
+          </p>
         </div>
 
-        {step === 'FORM' && (
-          <>
-            <Tabs
-              items={[
-                { id: 'CUSTOMER', label: 'Customer Registration' },
-                { id: 'VEHICLE_OWNER', label: 'Vehicle Owner Registration' },
-              ]}
-              activeId={accountType}
-              onChange={(id) => setAccountType(id as 'CUSTOMER' | 'VEHICLE_OWNER')}
-            />
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <Input label="Full Name" {...register('name')} error={errors.name?.message} placeholder="Aarav Sharma" />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input label="Email" type="email" {...register('email')} error={errors.email?.message} placeholder="name@example.in" />
-                <Input label="Mobile (+91)" {...register('phone')} error={errors.phone?.message} placeholder="9876543210" />
-              </div>
-              <Input label="City" {...register('city')} error={errors.city?.message} placeholder="Bengaluru" />
-              {accountType === 'VEHICLE_OWNER' && (
-                <Input label="Fleet / Business Name" {...register('businessName')} placeholder="Kapoor Mobility LLP" />
-              )}
-              <div className="space-y-1.5">
-                <Input
-                  label="Password"
-                  type={showPass ? 'text' : 'password'}
-                  {...register('password')}
-                  error={errors.password?.message}
-                  rightAddon={
-                    <button type="button" onClick={() => setShowPass(!showPass)} aria-label="Toggle password">
-                      {showPass ? <EyeOff className="h-4 w-4 text-slate-400" /> : <Eye className="h-4 w-4 text-slate-400" />}
-                    </button>
-                  }
-                />
-                {pwValue && (
-                  <div className="flex items-center gap-2 text-xs">
-                    <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div className={`h-full ${strength.color}`} style={{ width: `${strength.score}%` }} />
-                    </div>
-                    <span className="font-semibold">{strength.label}</span>
-                  </div>
-                )}
-              </div>
-              <Button type="submit" className="w-full" size="lg">
-                Continue to Verification
-              </Button>
-            </form>
-          </>
+        <Tabs
+          items={[
+            { id: 'CUSTOMER', label: 'Customer Registration' },
+            { id: 'VEHICLE_OWNER', label: 'Vehicle Owner Registration' },
+          ]}
+          activeId={accountType}
+          onChange={(id) => {
+            setAccountType(id as 'CUSTOMER' | 'VEHICLE_OWNER');
+            setErrorMsg('');
+          }}
+        />
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-[#DC2626] font-medium"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
         )}
 
-        {step === 'VERIFY' && (
-          <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-blue-50 dark:bg-blue-950/40 flex items-start gap-3">
-              <Mail className="h-5 w-5 text-[#2563EB] shrink-0 mt-0.5" />
-              <div className="text-xs space-y-1">
-                <p className="font-bold text-slate-900 dark:text-white">Simulated Email & OTP Verification</p>
-                <p className="text-slate-600 dark:text-slate-300">
-                  Demo Status: <strong>Email Verification Pending</strong>. Enter the simulated 4-digit OTP (e.g. 4829) below.
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          <Input
+            label="Full Name"
+            {...register('name')}
+            error={errors.name?.message}
+            placeholder="Aarav Sharma"
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Email Address"
+              type="email"
+              {...emailField}
+              onBlur={(e) => {
+                void emailField.onBlur(e);
+                void handleEmailBlur(e.target.value);
+              }}
+              error={errors.email?.message}
+              placeholder="name@example.in"
+            />
+            <Input
+              label="Mobile Number"
+              type="tel"
+              {...register('phone')}
+              error={errors.phone?.message}
+              placeholder="+91 9876543210"
+            />
+          </div>
+
+          <Input
+            label="City (Optional)"
+            {...register('city')}
+            error={errors.city?.message}
+            placeholder="Bengaluru"
+          />
+
+          {accountType === 'VEHICLE_OWNER' && (
+            <Input
+              label="Fleet / Business Name"
+              {...register('businessName')}
+              error={errors.businessName?.message}
+              placeholder="Kapoor Mobility LLP"
+            />
+          )}
+
+          <div className="space-y-1.5">
+            <Input
+              label="Password"
+              type={showPass ? 'text' : 'password'}
+              {...register('password')}
+              error={errors.password?.message}
+              placeholder="Minimum 8 characters"
+              rightAddon={
+                <button
+                  type="button"
+                  onClick={() => setShowPass(!showPass)}
+                  aria-label="Toggle password visibility"
+                >
+                  {showPass ? <EyeOff className="h-4 w-4 text-slate-400" /> : <Eye className="h-4 w-4 text-slate-400" />}
+                </button>
+              }
+            />
+            {pwValue && (
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs">
+                  <div
+                    className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                    aria-label="Password strength meter"
+                  >
+                    <div
+                      className={`h-full transition-all ${strength.color}`}
+                      style={{ width: `${strength.score}%` }}
+                    />
+                  </div>
+                  <span className="font-semibold">{strength.label}</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Use 8+ characters with uppercase, lowercase, a number, and a symbol for a Strong password.
                 </p>
               </div>
-            </div>
-            <Input label="Demo OTP Code" value={otpInput} onChange={(e) => setOtpInput(e.target.value)} />
-            <Button onClick={handleVerifyOtp} className="w-full">
-              Verify OTP & Activate Demo Account
-            </Button>
+            )}
           </div>
-        )}
 
-        {step === 'DONE' && (
-          <div className="text-center py-6 space-y-4">
-            <CheckCircle2 className="h-12 w-12 text-[#16A34A] mx-auto" />
-            <h2 className="text-xl font-bold">Account Verification Status: VERIFIED (Demo)</h2>
-            <p className="text-xs text-slate-500">
-              Your {accountType === 'VEHICLE_OWNER' ? 'Vehicle Owner' : 'Customer'} demo session is ready.
-            </p>
-            <Button onClick={() => navigate(accountType === 'VEHICLE_OWNER' ? '/owner' : '/customer')}>
-              Proceed to Dashboard
-            </Button>
+          <Input
+            label="Confirm Password"
+            type={showConfirmPass ? 'text' : 'password'}
+            {...register('confirmPassword')}
+            error={errors.confirmPassword?.message}
+            placeholder="Re-enter your password"
+            rightAddon={
+              <button
+                type="button"
+                onClick={() => setShowConfirmPass(!showConfirmPass)}
+                aria-label="Toggle confirm password visibility"
+              >
+                {showConfirmPass ? (
+                  <EyeOff className="h-4 w-4 text-slate-400" />
+                ) : (
+                  <Eye className="h-4 w-4 text-slate-400" />
+                )}
+              </button>
+            }
+          />
+
+          <div className="space-y-1">
+            <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                {...register('acceptTerms')}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-[#2563EB] focus:ring-[#2563EB]"
+              />
+              <span>
+                I accept the{' '}
+                <Link to="/terms" className="text-[#2563EB] hover:underline font-semibold">
+                  Terms and Conditions
+                </Link>{' '}
+                and{' '}
+                <Link to="/privacy" className="text-[#2563EB] hover:underline font-semibold">
+                  Privacy Policy
+                </Link>
+                .
+              </span>
+            </label>
+            {errors.acceptTerms?.message && (
+              <p className="text-xs text-[#DC2626] font-medium" role="alert">
+                {errors.acceptTerms.message}
+              </p>
+            )}
           </div>
-        )}
+
+          <Button type="submit" loading={loading} className="w-full" size="lg">
+            Create Account
+          </Button>
+
+          <p className="text-center text-xs text-slate-500">
+            Already have an account?{' '}
+            <Link to="/login" className="text-[#2563EB] font-semibold hover:underline">
+              Sign in
+            </Link>
+          </p>
+        </form>
       </Card>
     </div>
   );
