@@ -22,6 +22,8 @@ import { DASHBOARD_NAVIGATION } from '../../config/navigation';
 import { ROLE_DEFINITIONS, type UserRole } from '../../config/roles';
 import { useAppStore } from '../../store/appStore';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { authService } from '../../services/authService';
+import { ENV } from '../../config/env';
 import { toast } from 'sonner';
 
 function renderNavIcon(iconName: string) {
@@ -268,14 +270,20 @@ export const DashboardLayout: React.FC<{ role: UserRole }> = ({ role }) => {
         </header>
 
         {/* Demo Caution Banner */}
-        <div className="bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-900/50 px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
-          <span>
-            <strong>Demo Mode Active:</strong> Frontend state persists locally in your browser. Production RBAC, concurrency locks & payments will be enforced by Java Spring Boot + PostgreSQL.
-          </span>
-          <Link to="/login" className="font-semibold underline">
-            Switch Role / Auth Pages
-          </Link>
-        </div>
+        {ENV.ENABLE_DEMO_MODE && (
+          <div className="bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-900/50 px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
+            <span>
+              <strong>Demo Mode Active:</strong> Frontend state persists locally in your browser. Production RBAC, concurrency locks & payments will be enforced by Java Spring Boot + PostgreSQL.
+            </span>
+            <button
+              type="button"
+              onClick={() => setLogoutConfirmOpen(true)}
+              className="font-semibold underline"
+            >
+              Sign Out / Switch Account
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
           <Outlet />
@@ -286,9 +294,11 @@ export const DashboardLayout: React.FC<{ role: UserRole }> = ({ role }) => {
         open={logoutConfirmOpen}
         onClose={() => setLogoutConfirmOpen(false)}
         onConfirm={() => {
+          const isDemo = currentUser?.isDemoUser;
+          void authService.logout();
           logout();
-          toast.info('Signed out of demo session');
-          navigate('/login');
+          toast.info(isDemo ? 'Signed out of demo session' : 'Signed out successfully');
+          navigate('/login', { replace: true });
         }}
         title="Confirm Sign Out"
         description="Are you sure you want to end your current DriveSphere demo session?"

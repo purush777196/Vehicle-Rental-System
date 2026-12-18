@@ -3,11 +3,20 @@ import { ROLE_DEFINITIONS, type UserRole } from '../config/roles';
 import { useMockRepository } from '../mocks/mockRepository';
 import type { AuthSessionUser } from '../store/appStore';
 import type { CustomerProfile } from '../types/domain';
-import { apiClient } from './apiClient';
+import { apiClient, setInMemoryAccessToken } from './apiClient';
 
 export interface LoginPayload {
   email: string;
-  password?: string;
+  password: string;
+  role?: UserRole;
+}
+
+export interface LoginResponseDto {
+  user?: AuthSessionUser;
+  accessToken?: string;
+  id?: string;
+  name?: string;
+  email?: string;
   role?: UserRole;
 }
 
@@ -36,17 +45,42 @@ function isEmailRegisteredInMock(email: string): boolean {
 
 export const authService = {
   async login(payload: LoginPayload): Promise<AuthSessionUser> {
+    const normalizedEmail = payload.email.trim().toLowerCase();
+
     if (!ENV.USE_MOCK_API) {
-      const { data } = await apiClient.post<AuthSessionUser>('/auth/login', payload);
-      return data;
+      const { data } = await apiClient.post<LoginResponseDto>('/auth/login', {
+        email: normalizedEmail,
+        password: payload.password,
+      });
+
+      if (data.accessToken) {
+        setInMemoryAccessToken(data.accessToken);
+      }
+
+      const rawUser = data.user ?? data;
+      if (!rawUser.id || !rawUser.email || !rawUser.role) {
+        throw new Error('Authentication server returned an incomplete user session.');
+      }
+
+      return {
+        id: rawUser.id,
+        name: rawUser.name || rawUser.email.split('@')[0],
+        email: rawUser.email,
+        role: rawUser.role,
+        isDemoUser: false,
+      };
     }
 
-    const normalizedEmail = payload.email.trim().toLowerCase();
-    const matchedCustomer = useMockRepository
-      .getState()
-      .customers.find((c) => c.email.toLowerCase() === normalizedEmail);
+    if (!payload.password || payload.password.length < 6) {
+      throw new Error('Invalid email or password.');
+    }
 
+    const repo = useMockRepository.getState();
+    const matchedCustomer = repo.customers.find((c) => c.email.toLowerCase() === normalizedEmail);
     if (matchedCustomer && !payload.role) {
+      if (matchedCustomer.status === 'SUSPENDED') {
+        throw new Error('Your account is suspended. Please contact customer support.');
+      }
       return {
         id: matchedCustomer.id,
         name: matchedCustomer.name,
@@ -56,18 +90,55 @@ export const authService = {
       };
     }
 
-    const matchedRole =
-      payload.role ||
-      (Object.values(ROLE_DEFINITIONS).find((r) => r.demoEmail.toLowerCase() === normalizedEmail)?.role ??
-        'CUSTOMER');
-    const def = ROLE_DEFINITIONS[matchedRole];
+    const matchedOwner = repo.owners.find((o) => o.email.toLowerCase() === normalizedEmail);
+    if (matchedOwner && !payload.role) {
+      return {
+        id: matchedOwner.id,
+        name: matchedOwner.name,
+        email: matchedOwner.email,
+        role: 'VEHICLE_OWNER',
+        isDemoUser: true,
+      };
+    }
+
+    const matchedStaff = repo.staff.find((s) => s.email.toLowerCase() === normalizedEmail);
+    if (matchedStaff && !payload.role) {
+      return {
+        id: matchedStaff.id,
+        name: matchedStaff.name,
+        email: matchedStaff.email,
+        role: matchedStaff.role,
+        isDemoUser: true,
+      };
+    }
+
+    const matchedRoleDef = Object.values(ROLE_DEFINITIONS).find(
+      (r) => r.demoEmail.toLowerCase() === normalizedEmail
+    );
+
+    if (!matchedRoleDef && !payload.role) {
+      throw new Error('Invalid email or password.');
+    }
+
+    const resolvedDef = matchedRoleDef || ROLE_DEFINITIONS[payload.role || 'CUSTOMER'];
     return {
-      id: def.demoUserId,
-      name: normalizedEmail === def.demoEmail.toLowerCase() ? def.demoName : payload.email.split('@')[0],
-      email: payload.email.trim(),
-      role: matchedRole,
+      id: resolvedDef.demoUserId,
+      name: resolvedDef.demoName,
+      email: normalizedEmail,
+      role: resolvedDef.role,
       isDemoUser: true,
     };
+  },
+
+  async logout(): Promise<void> {
+    setInMemoryAccessToken(null);
+    if (!ENV.USE_MOCK_API) {
+      try {
+        await apiClient.post('/auth/logout');
+      } catch {
+        // Always clear client session state even if server logout call fails
+      }
+    }
   },
 
   async checkEmailAvailable(email: string): Promise<boolean> {

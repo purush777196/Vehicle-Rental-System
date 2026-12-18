@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { LoginPage, RegisterPage } from '../pages/auth/AuthPages';
 import { useMockRepository } from '../mocks/mockRepository';
+import { useAppStore } from '../store/appStore';
 import { authService } from '../services/authService';
 import { toast } from 'sonner';
 
@@ -11,6 +12,7 @@ describe('Customer Registration (RegisterPage & authService)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useMockRepository.getState().resetDemoData();
+    useAppStore.getState().logout();
   });
 
   it('validates password confirmation, strength indicator, show/hide toggles, and terms acceptance', async () => {
