@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Menu, Moon, Scale, Sun, X, LogIn, LayoutDashboard } from 'lucide-react';
 import { BrandLogo } from '../common/BrandLogo';
+import { FloatingCompareBar } from '../common/FloatingCompareBar';
 import { Button } from '../ui/Button';
 import { useAppStore } from '../../store/appStore';
 import { useMockRepository } from '../../mocks/mockRepository';
@@ -130,6 +131,8 @@ export const PublicLayout: React.FC = () => {
       <main className="flex-1">
         <Outlet />
       </main>
+
+      <FloatingCompareBar />
 
       <footer className="bg-[#0F172A] text-slate-300 border-t border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">

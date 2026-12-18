@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Fuel, Gauge, Heart, MapPin, Scale, Users } from 'lucide-react';
+import { toast } from 'sonner';
+import { useMockRepository } from '../../mocks/mockRepository';
 import type { Vehicle } from '../../types/domain';
 import { formatINR, cn } from '../../utils/formatters';
 import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
@@ -82,14 +84,22 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({
           {onToggleCompare && (
             <button
               type="button"
-              onClick={() => onToggleCompare(vehicle.id)}
-              aria-label="Toggle vehicle comparison"
+              onClick={() => {
+                if (!isCompared && useMockRepository.getState().compareVehicleIds.length >= 4) {
+                  toast.warning('You can compare up to 4 vehicles at a time.');
+                  return;
+                }
+                onToggleCompare(vehicle.id);
+              }}
+              aria-label={isCompared ? 'Remove from comparison' : 'Compare vehicle'}
+              aria-pressed={isCompared}
               className={cn(
-                'p-1.5 rounded-full backdrop-blur-md transition-colors',
-                isCompared ? 'bg-[#2563EB] text-white' : 'bg-slate-950/60 text-white hover:bg-slate-950/85'
+                'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold backdrop-blur-md transition-colors',
+                isCompared ? 'bg-[#2563EB] text-white' : 'bg-slate-950/65 text-white hover:bg-slate-950/85'
               )}
             >
-              <Scale className="h-4 w-4" />
+              <Scale className="h-3.5 w-3.5" />
+              <span>{isCompared ? 'Comparing' : 'Compare'}</span>
             </button>
           )}
         </div>
