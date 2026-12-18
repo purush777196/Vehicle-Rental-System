@@ -172,27 +172,47 @@ const CUSTOMER_NAMES = [
 
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi NCR', 'Hyderabad', 'Pune', 'Chennai', 'Goa'];
 
-export const SEED_CUSTOMERS: CustomerProfile[] = CUSTOMER_NAMES.map((name, idx) => ({
-  id: `cust-${String(idx + 1).padStart(2, '0')}`,
-  name,
-  email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.in`,
-  phone: `+91 97${String(22000000 + idx * 246813).slice(0, 8)}`,
-  city: CITIES[idx % CITIES.length],
-  state: idx % 2 === 0 ? 'Karnataka' : 'Maharashtra',
-  address: `${14 + idx}, Parkview Residency, ${CITIES[idx % CITIES.length]}`,
-  drivingLicenceNumber: `KA01 202100${12345 + idx}`,
-  drivingLicenceExpiry: idx % 7 === 0 ? '2027-03-15' : '2031-08-20',
-  licencePreviewLabel: `DL_Front_Verified_${idx + 1}.jpg`,
-  verificationStatus: idx < 25 ? 'VERIFIED' : idx < 28 ? 'PENDING' : 'NOT_SUBMITTED',
-  emergencyContactName: `Parent / Guardian (${name.split(' ')[0]})`,
-  emergencyContactPhone: `+91 99${String(33000000 + idx * 123457).slice(0, 8)}`,
-  joinedDate: `2025-0${(idx % 9) + 1}-${String((idx % 20) + 1).padStart(2, '0')}`,
-  totalBookings: 2 + (idx % 6),
-  totalSpend: 14500 + (idx % 8) * 9800,
-  loyaltyTier: idx % 5 === 0 ? 'PLATINUM' : idx % 2 === 0 ? 'GOLD' : 'SILVER',
-  status: idx === 29 ? 'SUSPENDED' : 'ACTIVE',
-  savedPaymentMasks: ['UPI • aarav@okicici', 'Demo Visa •••• 4242'],
-}));
+const CITY_LOCATIONS: Record<string, { state: string; pinPrefix: string }> = {
+  Bengaluru: { state: 'Karnataka', pinPrefix: '5600' },
+  Mumbai: { state: 'Maharashtra', pinPrefix: '4000' },
+  'Delhi NCR': { state: 'Delhi', pinPrefix: '1100' },
+  Hyderabad: { state: 'Telangana', pinPrefix: '5000' },
+  Pune: { state: 'Maharashtra', pinPrefix: '4110' },
+  Chennai: { state: 'Tamil Nadu', pinPrefix: '6000' },
+  Goa: { state: 'Goa', pinPrefix: '4030' },
+};
+
+export const SEED_CUSTOMERS: CustomerProfile[] = CUSTOMER_NAMES.map((name, idx) => {
+  const city = CITIES[idx % CITIES.length];
+  const location = CITY_LOCATIONS[city];
+  const dobYear = 1989 + (idx % 10);
+  const dobMonth = String((idx % 12) + 1).padStart(2, '0');
+  const dobDay = String(((idx * 3) % 27) + 1).padStart(2, '0');
+
+  return {
+    id: `cust-${String(idx + 1).padStart(2, '0')}`,
+    name,
+    email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.in`,
+    phone: `+91 97${String(22000000 + idx * 246813).slice(0, 8)}`,
+    dateOfBirth: `${dobYear}-${dobMonth}-${dobDay}`,
+    city,
+    state: location.state,
+    pinCode: `${location.pinPrefix}${String(11 + idx).padStart(2, '0')}`,
+    address: `${14 + idx}, Parkview Residency, ${city}`,
+    drivingLicenceNumber: `KA01 202100${12345 + idx}`,
+    drivingLicenceExpiry: idx % 7 === 0 ? '2027-03-15' : '2031-08-20',
+    licencePreviewLabel: `DL_Front_Verified_${idx + 1}.jpg`,
+    verificationStatus: idx < 25 ? 'VERIFIED' : idx < 28 ? 'PENDING' : 'NOT_SUBMITTED',
+    emergencyContactName: `Parent / Guardian (${name.split(' ')[0]})`,
+    emergencyContactPhone: `+91 99${String(33000000 + idx * 123457).slice(0, 8)}`,
+    joinedDate: `2025-0${(idx % 9) + 1}-${String((idx % 20) + 1).padStart(2, '0')}`,
+    totalBookings: 2 + (idx % 6),
+    totalSpend: 14500 + (idx % 8) * 9800,
+    loyaltyTier: idx % 5 === 0 ? 'PLATINUM' : idx % 2 === 0 ? 'GOLD' : 'SILVER',
+    status: idx === 29 ? 'SUSPENDED' : 'ACTIVE',
+    savedPaymentMasks: ['UPI • aarav@okicici', 'Demo Visa •••• 4242'],
+  };
+});
 
 interface VehicleBlueprint {
   brand: string;
