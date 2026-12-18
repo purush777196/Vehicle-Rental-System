@@ -11,7 +11,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | `favoriteService.ts` | `/api/customers/me/favorites` | `GET /customers/me/favorites`, `POST /customers/me/favorites/{vehicleId}`, `DELETE /customers/me/favorites/{vehicleId}` |
 | `ownerService.ts` | `/api/owners` | `GET /owners`, `GET /owners/{id}/vehicles`, `POST /vehicles` |
 | `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (approved/active catalog & query filters), `GET /vehicles/{id}` |
-| `bookingService.ts` | `/api/bookings` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status` |
+| `bookingService.ts` | `/api/bookings`, `/api/pricing` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status`, `POST /pricing/calculate` |
 | `availabilityService.ts` | `/api/availability` | `GET /availability/check?vehicleId&pickupDate&returnDate`, `GET /availability/calendar?vehicleId&month` |
 | `fleetService.ts` | `/api/fleet` | `GET /fleet/branches`, `PATCH /fleet/vehicles/{id}/status`, `POST /fleet/transfers` |
 | `inspectionService.ts` | `/api/inspections` | `GET /inspections`, `POST /inspections` |
@@ -140,3 +140,11 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - **Authenticated Ownership:** Derive `customerId` strictly from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`); never trust client-submitted `customerId`.
 - **Server-Side Pricing:** Recompute base rental, add-ons, additional driver charge, insurance, coupon discounts, 18% GST, and security deposit on the server rather than trusting client-computed totals.
 - **Transactional Concurrency Control:** Lock the vehicle row / date interval in PostgreSQL (`SELECT ... FOR UPDATE` or `EXCLUDE USING gist`) to prevent overlapping bookings and duplicate submissions.
+
+## Pending Backend Integration: Rental Price Calculation (`POST /api/pricing/calculate`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.
+
+### Endpoint & Guarantees
+- `POST /api/pricing/calculate`: Computes and returns `{ validDates, totalHours, durationLabel, durationUnits, billableDays, baseAmount, weekendSurcharge, addonsAmount, additionalDriverAmount, insuranceAmount, subtotal, discountAmount, taxableAmount, taxRatePercent, taxAmount, securityDeposit, totalPayable }`.
+- Server-side pricing must independently fetch authoritative vehicle rates, add-on tariffs, insurance rates, and coupon rules from PostgreSQL, reject invalid durations or negative amounts, and recompute final payable totals before persisting any booking.
