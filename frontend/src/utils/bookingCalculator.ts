@@ -7,57 +7,91 @@ export const BOOKING_ADDONS: BookingAddon[] = [
     name: 'Offline GPS & Dashcam',
     dailyPrice: 250,
     description: 'Dual-channel HD dashcam with offline India highway maps.',
+    eligibleCategories: ['CAR', 'SUV', 'LUXURY', 'ELECTRIC', 'VAN', 'COMMERCIAL'],
+    available: true,
+    maxQuantity: 1,
   },
   {
     id: 'child-seat',
     name: 'ISOFIX Child Safety Seat',
     dailyPrice: 300,
     description: 'Certified rear/forward-facing child seat for toddlers.',
+    eligibleCategories: ['CAR', 'SUV', 'LUXURY', 'ELECTRIC', 'VAN'],
+    available: true,
+    maxQuantity: 2,
+    incompatibleWith: ['helmet-kit'],
   },
   {
     id: 'helmet-kit',
     name: 'ISI Riding Gear / Extra Helmet',
     dailyPrice: 150,
     description: 'Sanitized full-face helmet and reflective riding vest.',
+    eligibleCategories: ['BIKE', 'SCOOTER'],
+    available: true,
+    maxQuantity: 2,
+    incompatibleWith: ['child-seat', 'chiller-box', 'fastag-unlimited'],
+  },
+  {
+    id: 'roadside-assistance',
+    name: '24/7 Priority Roadside Assistance',
+    dailyPrice: 200,
+    description: 'Round-the-clock breakdown towing, battery jump-start, and flat-tyre rescue.',
+    eligibleCategories: ['CAR', 'BIKE', 'SCOOTER', 'SUV', 'LUXURY', 'ELECTRIC', 'VAN', 'COMMERCIAL'],
+    available: true,
+    maxQuantity: 1,
   },
   {
     id: 'fastag-unlimited',
     name: 'FASTag Highway Pass',
     dailyPrice: 400,
     description: 'Pre-loaded toll pass covering up to ₹500 daily highway tolls.',
+    eligibleCategories: ['CAR', 'SUV', 'LUXURY', 'ELECTRIC', 'VAN', 'COMMERCIAL'],
+    available: true,
+    maxQuantity: 1,
+    incompatibleWith: ['helmet-kit'],
   },
   {
     id: 'chiller-box',
     name: '12V Travel Cooler Box',
     dailyPrice: 200,
     description: 'Portable electric cooler ideal for road trips and hill drives.',
+    eligibleCategories: ['CAR', 'SUV', 'LUXURY', 'ELECTRIC', 'VAN'],
+    available: true,
+    maxQuantity: 1,
+    incompatibleWith: ['helmet-kit'],
   },
 ];
 
 export const INSURANCE_PLANS: InsurancePlan[] = [
   {
     id: 'BASIC',
+    tierLabel: 'Basic',
     name: 'Basic Third-Party Cover',
     dailyPrice: 0,
     coverageLimit: 'Statutory Third-Party',
     deductible: 15000,
     description: 'Included standard cover with ₹15,000 damage deductible.',
+    exclusions: ['Own-vehicle collision or panel dents', 'Tyre, windshield, and key loss'],
   },
   {
     id: 'STANDARD',
+    tierLabel: 'Standard',
     name: 'Standard Shield',
     dailyPrice: 350,
     coverageLimit: 'Up to ₹5,00,000',
     deductible: 5000,
     description: 'Covers collision & roadside towing with ₹5,000 deductible.',
+    exclusions: ['Unpaved off-road trails', 'Personal belongings inside cabin'],
   },
   {
     id: 'ZERO_DEP',
+    tierLabel: 'Premium',
     name: 'Zero-Depreciation Assure',
     dailyPrice: 750,
     coverageLimit: 'Up to ₹15,00,000',
     deductible: 0,
     description: 'Zero out-of-pocket damage deductible + priority replacement vehicle.',
+    exclusions: ['Driving under intoxication', 'Traffic challans and toll penalties'],
   },
 ];
 
@@ -65,12 +99,55 @@ export const ADDITIONAL_DRIVER_DAILY_RATE = 200;
 export const GST_TAX_RATE = 0.18;
 export const GST_TAX_PERCENT = 18;
 
+export function isAddonEligibleForVehicle(addon: BookingAddon, vehicle: Vehicle): boolean {
+  if (addon.available === false) return false;
+  if (!addon.eligibleCategories || addon.eligibleCategories.length === 0) return true;
+  return addon.eligibleCategories.includes(vehicle.category);
+}
+
+export function getEligibleAddonsForVehicle(vehicle: Vehicle): BookingAddon[] {
+  return BOOKING_ADDONS.filter((addon) => isAddonEligibleForVehicle(addon, vehicle));
+}
+
+export function sanitizeAddonSelection(
+  vehicle: Vehicle,
+  addonIds: string[],
+  quantities: Record<string, number> = {}
+): { selectedAddonIds: string[]; addonQuantities: Record<string, number> } {
+  const uniqueIds = Array.from(new Set(addonIds));
+  const keptIds: string[] = [];
+  const nextQuantities: Record<string, number> = {};
+
+  for (const id of uniqueIds) {
+    const addon = BOOKING_ADDONS.find((a) => a.id === id);
+    if (!addon || !isAddonEligibleForVehicle(addon, vehicle)) continue;
+
+    const conflictsWithExisting = keptIds.some((keptId) => {
+      const keptAddon = BOOKING_ADDONS.find((a) => a.id === keptId);
+      return (
+        addon.incompatibleWith?.includes(keptId) ||
+        keptAddon?.incompatibleWith?.includes(id)
+      );
+    });
+    if (conflictsWithExisting) continue;
+
+    const maxQty = Math.max(1, addon.maxQuantity ?? 1);
+    const rawQty = quantities[id] ?? 1;
+    const clampedQty = Math.max(1, Math.min(maxQty, Math.floor(Number.isFinite(rawQty) ? rawQty : 1)));
+    keptIds.push(id);
+    nextQuantities[id] = clampedQty;
+  }
+
+  return { selectedAddonIds: keptIds, addonQuantities: nextQuantities };
+}
+
 export interface PriceCalculationInput {
   vehicle: Vehicle;
   pickupDate: string;
   returnDate: string;
   durationType: 'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
   selectedAddonIds: string[];
+  addonQuantities?: Record<string, number>;
   additionalDriver?: boolean;
   insurancePlan: 'BASIC' | 'STANDARD' | 'ZERO_DEP';
   couponDiscountPercent?: number;
@@ -194,9 +271,16 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
     ? clampNonNegative(baseAmount * Math.max(0, input.vehicle.pricing.weekendMultiplier - 1))
     : 0;
 
-  const addonsDaily = input.selectedAddonIds.reduce((sum, id) => {
+  const { selectedAddonIds: sanitizedAddons, addonQuantities } = sanitizeAddonSelection(
+    input.vehicle,
+    input.selectedAddonIds,
+    input.addonQuantities
+  );
+
+  const addonsDaily = sanitizedAddons.reduce((sum, id) => {
     const addon = BOOKING_ADDONS.find((a) => a.id === id);
-    return sum + (addon ? Math.max(0, addon.dailyPrice) : 0);
+    const qty = addonQuantities[id] ?? 1;
+    return sum + (addon ? Math.max(0, addon.dailyPrice) * qty : 0);
   }, 0);
   const addonsAmount = clampNonNegative(addonsDaily * rawDays);
   const additionalDriverAmount = input.additionalDriver

@@ -16,6 +16,7 @@ export interface BookingPriceSummaryProps {
   durationType?: 'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
   insurancePlan?: 'BASIC' | 'STANDARD' | 'ZERO_DEP';
   selectedAddonIds?: string[];
+  addonQuantities?: Record<string, number>;
   additionalDriver?: boolean;
   couponCode?: string;
   className?: string;
@@ -28,6 +29,7 @@ export const BookingPriceSummary: React.FC<BookingPriceSummaryProps> = ({
   durationType = booking?.durationType || 'DAILY',
   insurancePlan = booking?.insurancePlan || 'STANDARD',
   selectedAddonIds = booking?.addons || [],
+  addonQuantities = booking?.addonQuantities || {},
   additionalDriver = booking?.additionalDriver || false,
   couponCode = booking?.couponCode,
   className,
@@ -52,7 +54,12 @@ export const BookingPriceSummary: React.FC<BookingPriceSummaryProps> = ({
   const validDates = quote ? quote.validDates : Boolean(booking);
 
   const addonNames = selectedAddonIds
-    .map((id) => BOOKING_ADDONS.find((a) => a.id === id)?.name)
+    .map((id) => {
+      const addon = BOOKING_ADDONS.find((a) => a.id === id);
+      if (!addon) return null;
+      const qty = addonQuantities[id] ?? 1;
+      return qty > 1 ? `${addon.name} ×${qty}` : addon.name;
+    })
     .filter((n): n is string => Boolean(n));
 
   if (!validDates) {
@@ -113,10 +120,10 @@ export const BookingPriceSummary: React.FC<BookingPriceSummaryProps> = ({
 
         <div className="flex justify-between gap-2">
           <span className="text-slate-600 dark:text-slate-300">
-            {isFromBooking && additionalDriver
-              ? 'Add-ons & Additional Driver'
-              : addonNames.length > 0
-                ? `Add-ons (${addonNames.join(', ')})`
+            {addonNames.length > 0
+              ? `Add-ons (${addonNames.join(', ')})${isFromBooking && additionalDriver ? ' + Additional Driver' : ''}`
+              : isFromBooking && additionalDriver
+                ? 'Add-ons & Additional Driver'
                 : 'Selected Add-ons'}
           </span>
           <span className="font-semibold tabular-nums" data-testid="price-addons">

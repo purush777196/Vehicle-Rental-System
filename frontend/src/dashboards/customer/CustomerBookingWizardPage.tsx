@@ -8,6 +8,8 @@ import {
   Clock,
   CreditCard,
   MapPin,
+  Minus,
+  Plus,
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
@@ -27,9 +29,10 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Stepper } from '../../components/ui/RatingStars';
 import {
   ADDITIONAL_DRIVER_DAILY_RATE,
-  BOOKING_ADDONS,
   calculateBookingPrice,
+  getEligibleAddonsForVehicle,
   INSURANCE_PLANS,
+  sanitizeAddonSelection,
 } from '../../utils/bookingCalculator';
 import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
 import { formatDateTime, formatINR } from '../../utils/formatters';
@@ -102,6 +105,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
   const [additionalDriver, setAdditionalDriver] = useState(false);
   const [additionalDriverName, setAdditionalDriverName] = useState('');
   const [selectedAddons, setSelectedAddons] = useState<string[]>(['gps']);
+  const [addonQuantities, setAddonQuantities] = useState<Record<string, number>>({ gps: 1 });
   const [insurancePlan, setInsurancePlan] = useState<'BASIC' | 'STANDARD' | 'ZERO_DEP'>('STANDARD');
   const [couponCode, setCouponCode] = useState('');
 
@@ -134,9 +138,34 @@ export const CustomerBookingWizardPage: React.FC = () => {
     if (nextVeh) {
       setPickupLocation(nextVeh.locationName);
       setReturnLocation(nextVeh.locationName);
+      const sanitized = sanitizeAddonSelection(nextVeh, selectedAddons, addonQuantities);
+      setSelectedAddons(sanitized.selectedAddonIds);
+      setAddonQuantities(sanitized.addonQuantities);
     }
     setStepError('');
   };
+
+  useEffect(() => {
+    if (!vehicle) return;
+    const sanitized = sanitizeAddonSelection(vehicle, selectedAddons, addonQuantities);
+    const sameIds =
+      sanitized.selectedAddonIds.length === selectedAddons.length &&
+      sanitized.selectedAddonIds.every((id, idx) => id === selectedAddons[idx]);
+    if (!sameIds) {
+      setSelectedAddons(sanitized.selectedAddonIds);
+      setAddonQuantities(sanitized.addonQuantities);
+    }
+  }, [vehicle, selectedAddons, addonQuantities]);
+
+  const eligibleAddons = useMemo(
+    () => (vehicle ? getEligibleAddonsForVehicle(vehicle) : []),
+    [vehicle]
+  );
+
+  const selectedPlanDetails = useMemo(
+    () => INSURANCE_PLANS.find((p) => p.id === insurancePlan) || INSURANCE_PLANS[0],
+    [insurancePlan]
+  );
 
   const matchedCoupon = coupons.find(
     (c) => c.active && c.code.toUpperCase() === couponCode.trim().toUpperCase()
@@ -151,6 +180,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
             returnDate,
             durationType,
             selectedAddonIds: selectedAddons,
+            addonQuantities,
             additionalDriver,
             insurancePlan,
             couponDiscountPercent:
@@ -165,6 +195,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
       returnDate,
       durationType,
       selectedAddons,
+      addonQuantities,
       additionalDriver,
       insurancePlan,
       matchedCoupon,
@@ -186,6 +217,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
         returnDate,
         durationType,
         selectedAddonIds: selectedAddons,
+        addonQuantities,
         additionalDriver,
         insurancePlan,
         couponDiscountPercent:
@@ -208,6 +240,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
     returnDate,
     durationType,
     selectedAddons,
+    addonQuantities,
     additionalDriver,
     insurancePlan,
     matchedCoupon,
@@ -262,7 +295,41 @@ export const CustomerBookingWizardPage: React.FC = () => {
   }, [step, createdBooking, navigate]);
 
   const toggleAddon = (id: string) => {
-    setSelectedAddons((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    if (!vehicle) return;
+    const isCurrentlySelected = selectedAddons.includes(id);
+    if (isCurrentlySelected) {
+      setSelectedAddons((prev) => prev.filter((x) => x !== id));
+      setAddonQuantities((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+
+    const sanitized = sanitizeAddonSelection(
+      vehicle,
+      [...selectedAddons, id],
+      { ...addonQuantities, [id]: addonQuantities[id] ?? 1 }
+    );
+    setSelectedAddons(sanitized.selectedAddonIds);
+    setAddonQuantities(sanitized.addonQuantities);
+  };
+
+  const updateAddonQuantity = (id: string, delta: number) => {
+    if (!vehicle) return;
+    const currentQty = addonQuantities[id] ?? 1;
+    const nextQty = currentQty + delta;
+    if (nextQty <= 0) {
+      toggleAddon(id);
+      return;
+    }
+    const sanitized = sanitizeAddonSelection(vehicle, selectedAddons, {
+      ...addonQuantities,
+      [id]: nextQty,
+    });
+    setSelectedAddons(sanitized.selectedAddonIds);
+    setAddonQuantities(sanitized.addonQuantities);
   };
 
   const handleNextStep = () => {
@@ -343,6 +410,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
       const customerId = customerProfile?.id || (currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01');
       const customerName = customerProfile?.name || currentUser?.name || 'Aarav Sharma';
       const customerPhone = customerProfile?.phone || '+91 97220 00000';
+      const sanitizedBookingAddons = sanitizeAddonSelection(vehicle, selectedAddons, addonQuantities);
 
       const newBooking: Booking = {
         id: bookingId,
@@ -364,7 +432,8 @@ export const CustomerBookingWizardPage: React.FC = () => {
         durationUnits: quote.durationUnits,
         status: 'PENDING',
         paymentStatus: 'PAID',
-        addons: selectedAddons,
+        addons: sanitizedBookingAddons.selectedAddonIds,
+        addonQuantities: sanitizedBookingAddons.addonQuantities,
         additionalDriver,
         additionalDriverName: additionalDriver ? additionalDriverName.trim() : undefined,
         insurancePlan,
@@ -708,7 +777,14 @@ export const CustomerBookingWizardPage: React.FC = () => {
 
           {/* Insurance Package */}
           <div className="space-y-3">
-            <h3 className="text-sm font-bold">Insurance Package</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold">Insurance Package</h3>
+              {ENV.USE_MOCK_API && (
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  Demo Protection Plans
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {INSURANCE_PLANS.map((plan) => (
                 <button
@@ -716,19 +792,39 @@ export const CustomerBookingWizardPage: React.FC = () => {
                   type="button"
                   aria-pressed={insurancePlan === plan.id}
                   onClick={() => setInsurancePlan(plan.id)}
-                  className={`text-left p-4 rounded-xl border transition-all ${
+                  className={`text-left p-4 rounded-xl border transition-all flex flex-col justify-between gap-2.5 ${
                     insurancePlan === plan.id
-                      ? 'border-[#2563EB] bg-blue-50/50 dark:bg-blue-950/30'
-                      : 'border-slate-200 dark:border-slate-800'
+                      ? 'border-[#2563EB] bg-blue-50/50 dark:bg-blue-950/30 ring-1 ring-[#2563EB]'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                   }`}
                 >
-                  <div className="flex justify-between items-center text-sm font-bold">
-                    <span>{plan.name}</span>
-                    <span className="text-[#2563EB]">
-                      {plan.dailyPrice === 0 ? 'Free' : `${formatINR(plan.dailyPrice)}/d`}
-                    </span>
+                  <div>
+                    <div className="flex justify-between items-center gap-2 text-xs mb-1">
+                      <span className="px-2 py-0.5 rounded-full font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                        {plan.tierLabel || plan.id}
+                      </span>
+                      <span className="text-[#2563EB] font-bold">
+                        {plan.dailyPrice === 0 ? 'Free' : `${formatINR(plan.dailyPrice)}/d`}
+                      </span>
+                    </div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">{plan.name}</p>
+                    <p className="text-xs text-slate-500 mt-1">{plan.description}</p>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">{plan.description}</p>
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 text-[11px] space-y-1">
+                    <p className="text-slate-700 dark:text-slate-200">
+                      <span className="font-semibold">Coverage:</span> {plan.coverageLimit}
+                    </p>
+                    <p className="text-slate-700 dark:text-slate-200">
+                      <span className="font-semibold">Deductible:</span>{' '}
+                      {plan.deductible === 0 ? '₹0 (Zero Deductible)' : formatINR(plan.deductible)}
+                    </p>
+                    {plan.exclusions && plan.exclusions.length > 0 && (
+                      <p className="text-slate-500">
+                        <span className="font-semibold text-slate-600 dark:text-slate-300">Exclusions:</span>{' '}
+                        {plan.exclusions.join('; ')}
+                      </p>
+                    )}
+                  </div>
                 </button>
               ))}
             </div>
@@ -736,33 +832,82 @@ export const CustomerBookingWizardPage: React.FC = () => {
 
           {/* Add-ons */}
           <div className="space-y-3">
-            <h3 className="text-sm font-bold">Available Rental Add-ons</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold">Available Rental Add-ons</h3>
+              <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-[#2563EB]">
+                Compatible with {vehicle.category} ({eligibleAddons.length} available)
+              </span>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {BOOKING_ADDONS.map((addon) => {
+              {eligibleAddons.map((addon) => {
                 const checked = selectedAddons.includes(addon.id);
+                const qty = addonQuantities[addon.id] ?? 1;
+                const maxQty = addon.maxQuantity ?? 1;
                 return (
-                  <label
+                  <div
                     key={addon.id}
-                    className={`p-3.5 rounded-xl border cursor-pointer flex items-start gap-3 ${
+                    data-testid={`addon-card-${addon.id}`}
+                    className={`p-3.5 rounded-xl border flex flex-col justify-between gap-2.5 ${
                       checked
                         ? 'border-[#2563EB] bg-blue-50/40 dark:bg-blue-950/20'
                         : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleAddon(addon.id)}
-                      className="mt-1 accent-[#2563EB]"
-                    />
-                    <div className="flex-1 text-xs">
-                      <div className="flex justify-between font-bold">
-                        <span>{addon.name}</span>
-                        <span>{formatINR(addon.dailyPrice)}/day</span>
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleAddon(addon.id)}
+                        className="mt-1 accent-[#2563EB]"
+                      />
+                      <div className="flex-1 text-xs">
+                        <div className="flex justify-between gap-2 font-bold">
+                          <span className="text-slate-900 dark:text-white">{addon.name}</span>
+                          <span className="text-[#2563EB] shrink-0">{formatINR(addon.dailyPrice)}/day</span>
+                        </div>
+                        <p className="text-slate-500 mt-0.5">{addon.description}</p>
                       </div>
-                      <p className="text-slate-500 mt-0.5">{addon.description}</p>
+                    </label>
+                    <div className="flex items-center justify-between gap-2 pl-6 text-[11px]">
+                      <span className="text-[#16A34A] font-semibold">Available</span>
+                      {checked && maxQty > 1 ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-slate-500">Qty:</span>
+                          <button
+                            type="button"
+                            aria-label={`Decrease quantity for ${addon.name}`}
+                            onClick={() => updateAddonQuantity(addon.id, -1)}
+                            className="h-6 w-6 rounded-md border border-slate-300 dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span
+                            className="font-bold min-w-[1.25rem] text-center tabular-nums"
+                            data-testid={`addon-qty-${addon.id}`}
+                          >
+                            {qty}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Increase quantity for ${addon.name}`}
+                            disabled={qty >= maxQty}
+                            onClick={() => updateAddonQuantity(addon.id, 1)}
+                            className="h-6 w-6 rounded-md border border-slate-300 dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : checked ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleAddon(addon.id)}
+                          className="text-xs font-semibold text-rose-600 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      ) : null}
                     </div>
-                  </label>
+                  </div>
                 );
               })}
             </div>
@@ -794,6 +939,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
             durationType={durationType}
             insurancePlan={insurancePlan}
             selectedAddonIds={selectedAddons}
+            addonQuantities={addonQuantities}
             additionalDriver={additionalDriver}
             couponCode={matchedCoupon?.code}
           />
@@ -849,8 +995,27 @@ export const CustomerBookingWizardPage: React.FC = () => {
                 {formatDateTime(pickupDate)} → {formatDateTime(returnDate)} ({durationLabel})
               </p>
               <p className="text-slate-500">
-                Insurance: <strong>{insurancePlan}</strong>
+                Insurance:{' '}
+                <strong>
+                  {selectedPlanDetails.name} ({selectedPlanDetails.tierLabel || insurancePlan})
+                </strong>{' '}
+                • Coverage: {selectedPlanDetails.coverageLimit}
                 {additionalDriver ? ` • Additional Driver: ${additionalDriverName}` : ''}
+              </p>
+              <p className="text-slate-500" data-testid="review-selected-addons">
+                Add-ons:{' '}
+                <strong>
+                  {selectedAddons.length > 0
+                    ? selectedAddons
+                        .map((id) => {
+                          const item = eligibleAddons.find((a) => a.id === id);
+                          if (!item) return id;
+                          const qty = addonQuantities[id] ?? 1;
+                          return qty > 1 ? `${item.name} ×${qty}` : item.name;
+                        })
+                        .join(', ')
+                    : 'None selected'}
+                </strong>
               </p>
             </div>
 
@@ -928,6 +1093,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
             durationType={durationType}
             insurancePlan={insurancePlan}
             selectedAddonIds={selectedAddons}
+            addonQuantities={addonQuantities}
             additionalDriver={additionalDriver}
             couponCode={matchedCoupon?.code}
             className="lg:col-span-5 h-fit"
@@ -962,6 +1128,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
             durationType={createdBooking.durationType}
             insurancePlan={createdBooking.insurancePlan}
             selectedAddonIds={createdBooking.addons}
+            addonQuantities={createdBooking.addonQuantities}
             additionalDriver={createdBooking.additionalDriver}
             couponCode={createdBooking.couponCode}
             className="text-left max-w-md mx-auto"

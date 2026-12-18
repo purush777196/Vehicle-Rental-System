@@ -33,6 +33,7 @@ export const bookingService = {
         returnDate: input.returnDate,
         durationType: input.durationType,
         selectedAddonIds: input.selectedAddonIds,
+        addonQuantities: input.addonQuantities,
         additionalDriver: input.additionalDriver,
         insurancePlan: input.insurancePlan,
         couponDiscountPercent: input.couponDiscountPercent,

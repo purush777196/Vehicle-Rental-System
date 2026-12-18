@@ -217,15 +217,21 @@ export interface BookingAddon {
   name: string;
   dailyPrice: number;
   description: string;
+  eligibleCategories?: VehicleCategory[];
+  available?: boolean;
+  maxQuantity?: number;
+  incompatibleWith?: string[];
 }
 
 export interface InsurancePlan {
   id: 'BASIC' | 'STANDARD' | 'ZERO_DEP';
+  tierLabel?: 'Basic' | 'Standard' | 'Premium';
   name: string;
   dailyPrice: number;
   coverageLimit: string;
   deductible: number;
   description: string;
+  exclusions?: string[];
 }
 
 export interface BookingStatusEvent {
@@ -256,6 +262,7 @@ export interface Booking {
   status: BookingStatus;
   paymentStatus: PaymentStatus;
   addons: string[];
+  addonQuantities?: Record<string, number>;
   additionalDriver?: boolean;
   additionalDriverName?: string;
   insurancePlan: 'BASIC' | 'STANDARD' | 'ZERO_DEP';
