@@ -4,7 +4,6 @@ import { addDays, differenceInHours, format, isBefore, isValid, parseISO, startO
 import {
   AlertCircle,
   Calendar,
-  CheckCircle2,
   Clock,
   CreditCard,
   MapPin,
@@ -17,10 +16,11 @@ import { ENV } from '../../config/env';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
-import { bookingService, generateUniqueBookingReference } from '../../services/bookingService';
+import { bookingService } from '../../services/bookingService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import type { Booking } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
+import { BookingConfirmationCard } from '../../components/common/BookingConfirmationCard';
 import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
@@ -63,7 +63,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
-  const { vehicles, branches, customers, bookings, coupons, addPayment } = useMockRepository();
+  const { vehicles, branches, customers, coupons, addPayment } = useMockRepository();
 
   const todayStart = useMemo(() => startOfDay(new Date()), []);
   const defaultPickup = useMemo(
@@ -285,15 +285,6 @@ export const CustomerBookingWizardPage: React.FC = () => {
     };
   }, [vehicle, pickupDate, returnDate, quote?.validDates, quote?.errorMessage, isScheduleInPast]);
 
-  // Redirect to My Bookings after confirmation screen
-  useEffect(() => {
-    if (step !== 4 || !createdBooking) return;
-    const timer = window.setTimeout(() => {
-      navigate('/customer/bookings');
-    }, 6000);
-    return () => window.clearTimeout(timer);
-  }, [step, createdBooking, navigate]);
-
   const toggleAddon = (id: string) => {
     if (!vehicle) return;
     const isCurrentlySelected = selectedAddons.includes(id);
@@ -403,8 +394,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
 
     try {
       const bookingId = `bkg-${Date.now()}`;
-      const existingRefs = new Set(bookings.map((b) => b.referenceCode));
-      const refCode = generateUniqueBookingReference(existingRefs);
+      const refCode = ENV.USE_MOCK_API ? bookingService.generateBookingReference() : '';
       const otp = String(Math.floor(1000 + Math.random() * 8999));
 
       const customerId = customerProfile?.id || (currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01');
@@ -508,18 +498,20 @@ export const CustomerBookingWizardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Multi-Step Booking Wizard"
-        subtitle={
-          ENV.USE_MOCK_API
-            ? 'Demo Booking Mode: availability checks, INR breakdown, and manager sync run against the local repository.'
-            : 'Complete your reservation with real-time availability and pricing verification.'
-        }
-      />
+      <div className="print:hidden space-y-6">
+        <PageHeader
+          title="Multi-Step Booking Wizard"
+          subtitle={
+            ENV.USE_MOCK_API
+              ? 'Demo Booking Mode: availability checks, INR breakdown, and manager sync run against the local repository.'
+              : 'Complete your reservation with real-time availability and pricing verification.'
+          }
+        />
 
-      <Card>
-        <Stepper steps={STEPS} currentStep={step} />
-      </Card>
+        <Card>
+          <Stepper steps={STEPS} currentStep={step} />
+        </Card>
+      </div>
 
       {stepError && (
         <div
@@ -1103,42 +1095,14 @@ export const CustomerBookingWizardPage: React.FC = () => {
 
       {/* Step 5 – Booking Confirmation */}
       {step === 4 && createdBooking && (
-        <Card className="text-center py-10 space-y-5" data-testid="booking-confirmation-screen">
-          <CheckCircle2 className="h-14 w-14 text-[#16A34A] mx-auto" />
-          <div className="flex items-center justify-center gap-2">
-            <h2 className="text-2xl font-extrabold">
-              {ENV.USE_MOCK_API ? 'Demo Booking Submitted!' : 'Booking Request Submitted!'}
-            </h2>
-            <StatusBadge status={createdBooking.status} />
-          </div>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            Booking Reference:{' '}
-            <strong className="font-mono text-[#2563EB]" data-testid="booking-reference-code">
-              {createdBooking.referenceCode}
-            </strong>{' '}
-            • Handover OTP: <strong className="font-mono">{createdBooking.otpCode}</strong>
-          </p>
-          <p className="text-xs text-slate-500 max-w-lg mx-auto">
-            Your reservation for <strong>{createdBooking.vehicleName}</strong> is currently{' '}
-            <strong>{createdBooking.status}</strong> and synchronized with the Booking Manager & Customer Dashboard. Redirecting to My Bookings...
-          </p>
-          <BookingPriceSummary
-            title="Confirmed Cost Breakdown"
-            booking={createdBooking}
-            durationType={createdBooking.durationType}
-            insurancePlan={createdBooking.insurancePlan}
-            selectedAddonIds={createdBooking.addons}
-            addonQuantities={createdBooking.addonQuantities}
-            additionalDriver={createdBooking.additionalDriver}
-            couponCode={createdBooking.couponCode}
-            className="text-left max-w-md mx-auto"
-          />
-          <div className="flex justify-center gap-3 pt-2">
-            <Button type="button" onClick={() => navigate('/customer/bookings')}>
-              View My Bookings
-            </Button>
-          </div>
-        </Card>
+        <BookingConfirmationCard
+          booking={createdBooking}
+          vehicle={vehicle}
+          customerEmail={customerProfile?.email || currentUser?.email}
+          durationLabel={durationLabel}
+          onViewBookings={() => navigate('/customer/bookings')}
+          onBackToDashboard={() => navigate('/customer')}
+        />
       )}
     </div>
   );

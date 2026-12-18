@@ -11,10 +11,19 @@ import { apiClient } from './apiClient';
 export function generateUniqueBookingReference(existingRefs: Set<string>): string {
   const year = new Date().getFullYear();
   let ref = '';
+  let attempts = 0;
   do {
-    const suffix = String(Math.floor(1000 + Math.random() * 8999));
-    ref = `DS-${year}-${suffix}`;
-  } while (existingRefs.has(ref));
+    let suffixNum: number;
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      suffixNum = 1000 + (buf[0] % 9000);
+    } else {
+      suffixNum = Math.floor(1000 + Math.random() * 9000);
+    }
+    ref = `DS-${year}-${String(suffixNum)}`;
+    attempts += 1;
+  } while (existingRefs.has(ref) && attempts < 10000);
   return ref;
 }
 
@@ -25,6 +34,11 @@ export interface CreateBookingResult {
 }
 
 export const bookingService = {
+  generateBookingReference(): string {
+    const existingRefs = new Set(useMockRepository.getState().bookings.map((b) => b.referenceCode));
+    return generateUniqueBookingReference(existingRefs);
+  },
+
   async calculateQuote(input: PriceCalculationInput): Promise<PriceCalculationResult> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.post<PriceCalculationResult>('/pricing/calculate', {
@@ -68,6 +82,7 @@ export const bookingService = {
     const normalizedBooking: Booking = {
       ...booking,
       referenceCode: uniqueRef,
+      // New booking requests must always start in PENDING until manager approval
       status: 'PENDING',
     };
 
