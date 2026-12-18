@@ -19,6 +19,7 @@ import { bookingService, generateUniqueBookingReference } from '../../services/b
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import type { Booking } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
+import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -141,8 +142,45 @@ export const CustomerBookingWizardPage: React.FC = () => {
     (c) => c.active && c.code.toUpperCase() === couponCode.trim().toUpperCase()
   );
 
-  const quote = vehicle
-    ? calculateBookingPrice({
+  const localQuote = useMemo(
+    () =>
+      vehicle
+        ? calculateBookingPrice({
+            vehicle,
+            pickupDate,
+            returnDate,
+            durationType,
+            selectedAddonIds: selectedAddons,
+            additionalDriver,
+            insurancePlan,
+            couponDiscountPercent:
+              matchedCoupon?.discountType === 'PERCENT' ? matchedCoupon.discountValue : undefined,
+            couponFlatDiscount:
+              matchedCoupon?.discountType === 'FLAT' ? matchedCoupon.discountValue : undefined,
+          })
+        : null,
+    [
+      vehicle,
+      pickupDate,
+      returnDate,
+      durationType,
+      selectedAddons,
+      additionalDriver,
+      insurancePlan,
+      matchedCoupon,
+    ]
+  );
+
+  const [serverQuote, setServerQuote] = useState<typeof localQuote>(null);
+
+  useEffect(() => {
+    if (ENV.USE_MOCK_API || !vehicle || !localQuote?.validDates) {
+      setServerQuote(null);
+      return;
+    }
+    let active = true;
+    bookingService
+      .calculateQuote({
         vehicle,
         pickupDate,
         returnDate,
@@ -155,7 +193,28 @@ export const CustomerBookingWizardPage: React.FC = () => {
         couponFlatDiscount:
           matchedCoupon?.discountType === 'FLAT' ? matchedCoupon.discountValue : undefined,
       })
-    : null;
+      .then((res) => {
+        if (active) setServerQuote(res);
+      })
+      .catch(() => {
+        if (active) setServerQuote(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    vehicle,
+    pickupDate,
+    returnDate,
+    durationType,
+    selectedAddons,
+    additionalDriver,
+    insurancePlan,
+    matchedCoupon,
+    localQuote?.validDates,
+  ]);
+
+  const quote = ENV.USE_MOCK_API ? localQuote : serverQuote || localQuote;
 
   const isScheduleInPast = useMemo(() => {
     if (!pickupDate) return false;
@@ -569,16 +628,27 @@ export const CustomerBookingWizardPage: React.FC = () => {
           </div>
 
           {!isScheduleInPast && quote?.validDates && (
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
-                <Clock className="h-4 w-4 text-[#2563EB]" /> Total Rental Duration:{' '}
-                <strong className="text-slate-900 dark:text-white" data-testid="wizard-duration">
-                  {durationLabel}
-                </strong>
-              </span>
-              <span className="font-bold text-[#2563EB] tabular-nums">
-                Base Estimate: {formatINR(quote.baseAmount)}
-              </span>
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
+                  <Clock className="h-4 w-4 text-[#2563EB]" /> Total Rental Duration:{' '}
+                  <strong className="text-slate-900 dark:text-white" data-testid="wizard-duration">
+                    {durationLabel}
+                  </strong>
+                </span>
+                <span className="font-bold text-[#2563EB] tabular-nums">
+                  Estimated Total: {formatINR(quote.totalPayable)}
+                </span>
+              </div>
+              <BookingPriceSummary
+                title="Live Rental Cost Breakdown"
+                quote={quote}
+                durationType={durationType}
+                insurancePlan={insurancePlan}
+                selectedAddonIds={selectedAddons}
+                additionalDriver={additionalDriver}
+                couponCode={matchedCoupon?.code}
+              />
             </div>
           )}
 
@@ -718,6 +788,16 @@ export const CustomerBookingWizardPage: React.FC = () => {
             )}
           </div>
 
+          <BookingPriceSummary
+            title="Updated Price Breakdown"
+            quote={quote}
+            durationType={durationType}
+            insurancePlan={insurancePlan}
+            selectedAddonIds={selectedAddons}
+            additionalDriver={additionalDriver}
+            couponCode={matchedCoupon?.code}
+          />
+
           <div className="flex justify-between">
             <Button type="button" variant="outline" onClick={handlePrevStep}>
               Previous
@@ -842,59 +922,22 @@ export const CustomerBookingWizardPage: React.FC = () => {
             </div>
           </Card>
 
-          <Card className="lg:col-span-5 space-y-3 text-sm h-fit">
-            <h3 className="font-bold text-base">Itemized Rental Charges</h3>
-            <div className="space-y-2 text-xs border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div className="flex justify-between">
-                <span>Base Rental ({quote.billableDays} days)</span>
-                <span className="tabular-nums">{formatINR(quote.baseAmount)}</span>
-              </div>
-              {quote.weekendSurcharge > 0 && (
-                <div className="flex justify-between">
-                  <span>Weekend Surcharge</span>
-                  <span className="tabular-nums">{formatINR(quote.weekendSurcharge)}</span>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <span>Selected Add-ons</span>
-                <span className="tabular-nums">{formatINR(quote.addonsAmount)}</span>
-              </div>
-              {quote.additionalDriverAmount > 0 && (
-                <div className="flex justify-between">
-                  <span>Additional Driver</span>
-                  <span className="tabular-nums">{formatINR(quote.additionalDriverAmount)}</span>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <span>Insurance ({insurancePlan})</span>
-                <span className="tabular-nums">{formatINR(quote.insuranceAmount)}</span>
-              </div>
-              {quote.discountAmount > 0 && (
-                <div className="flex justify-between text-[#16A34A]">
-                  <span>Discount</span>
-                  <span className="tabular-nums">-{formatINR(quote.discountAmount)}</span>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <span>GST (18%)</span>
-                <span className="tabular-nums">{formatINR(quote.taxAmount)}</span>
-              </div>
-            </div>
-            <div className="flex justify-between font-extrabold text-base">
-              <span>Total Charges</span>
-              <span className="text-[#2563EB] tabular-nums">{formatINR(quote.totalPayable)}</span>
-            </div>
-            <div className="flex justify-between text-xs text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
-              <span>Refundable Security Deposit</span>
-              <span className="font-semibold tabular-nums">{formatINR(quote.securityDeposit)}</span>
-            </div>
-          </Card>
+          <BookingPriceSummary
+            title="Itemized Rental Charges"
+            quote={quote}
+            durationType={durationType}
+            insurancePlan={insurancePlan}
+            selectedAddonIds={selectedAddons}
+            additionalDriver={additionalDriver}
+            couponCode={matchedCoupon?.code}
+            className="lg:col-span-5 h-fit"
+          />
         </div>
       )}
 
       {/* Step 5 – Booking Confirmation */}
       {step === 4 && createdBooking && (
-        <Card className="text-center py-10 space-y-4" data-testid="booking-confirmation-screen">
+        <Card className="text-center py-10 space-y-5" data-testid="booking-confirmation-screen">
           <CheckCircle2 className="h-14 w-14 text-[#16A34A] mx-auto" />
           <div className="flex items-center justify-center gap-2">
             <h2 className="text-2xl font-extrabold">
@@ -913,6 +956,16 @@ export const CustomerBookingWizardPage: React.FC = () => {
             Your reservation for <strong>{createdBooking.vehicleName}</strong> is currently{' '}
             <strong>{createdBooking.status}</strong> and synchronized with the Booking Manager & Customer Dashboard. Redirecting to My Bookings...
           </p>
+          <BookingPriceSummary
+            title="Confirmed Cost Breakdown"
+            booking={createdBooking}
+            durationType={createdBooking.durationType}
+            insurancePlan={createdBooking.insurancePlan}
+            selectedAddonIds={createdBooking.addons}
+            additionalDriver={createdBooking.additionalDriver}
+            couponCode={createdBooking.couponCode}
+            className="text-left max-w-md mx-auto"
+          />
           <div className="flex justify-center gap-3 pt-2">
             <Button type="button" onClick={() => navigate('/customer/bookings')}>
               View My Bookings

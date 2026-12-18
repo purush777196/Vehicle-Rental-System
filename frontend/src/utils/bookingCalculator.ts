@@ -62,6 +62,8 @@ export const INSURANCE_PLANS: InsurancePlan[] = [
 ];
 
 export const ADDITIONAL_DRIVER_DAILY_RATE = 200;
+export const GST_TAX_RATE = 0.18;
+export const GST_TAX_PERCENT = 18;
 
 export interface PriceCalculationInput {
   vehicle: Vehicle;
@@ -78,6 +80,8 @@ export interface PriceCalculationInput {
 export interface PriceCalculationResult {
   validDates: boolean;
   errorMessage?: string;
+  totalHours: number;
+  durationLabel: string;
   durationUnits: number;
   billableDays: number;
   baseAmount: number;
@@ -85,10 +89,22 @@ export interface PriceCalculationResult {
   addonsAmount: number;
   additionalDriverAmount: number;
   insuranceAmount: number;
+  subtotal: number;
   discountAmount: number;
+  taxableAmount: number;
+  taxRatePercent: number;
   taxAmount: number;
   securityDeposit: number;
   totalPayable: number;
+}
+
+export function formatRentalDuration(totalHours: number): string {
+  if (totalHours <= 0) return '';
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days === 0) return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  if (hours === 0) return `${days} ${days === 1 ? 'day' : 'days'} (${totalHours} hrs)`;
+  return `${days} ${days === 1 ? 'day' : 'days'}, ${hours} ${hours === 1 ? 'hr' : 'hrs'}`;
 }
 
 export function validateBookingDates(pickupDate: string, returnDate: string): { valid: boolean; error?: string } {
@@ -99,6 +115,9 @@ export function validateBookingDates(pickupDate: string, returnDate: string): { 
   const end = parseISO(returnDate);
   if (!isValid(start) || !isValid(end)) {
     return { valid: false, error: 'Invalid date format provided.' };
+  }
+  if (end.getTime() <= start.getTime()) {
+    return { valid: false, error: 'Return date & time must be after pickup date & time.' };
   }
   const hours = differenceInHours(end, start);
   if (hours < 2) {
@@ -111,12 +130,19 @@ export function validateBookingDates(pickupDate: string, returnDate: string): { 
   return { valid: true };
 }
 
+function clampNonNegative(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+}
+
 export function calculateBookingPrice(input: PriceCalculationInput): PriceCalculationResult {
+  const safeDeposit = clampNonNegative(input.vehicle.pricing.securityDeposit);
   const dateCheck = validateBookingDates(input.pickupDate, input.returnDate);
   if (!dateCheck.valid) {
     return {
       validDates: false,
       errorMessage: dateCheck.error,
+      totalHours: 0,
+      durationLabel: '',
       durationUnits: 0,
       billableDays: 0,
       baseAmount: 0,
@@ -124,9 +150,12 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
       addonsAmount: 0,
       additionalDriverAmount: 0,
       insuranceAmount: 0,
+      subtotal: 0,
       discountAmount: 0,
+      taxableAmount: 0,
+      taxRatePercent: GST_TAX_PERCENT,
       taxAmount: 0,
-      securityDeposit: input.vehicle.pricing.securityDeposit,
+      securityDeposit: safeDeposit,
       totalPayable: 0,
     };
   }
@@ -136,65 +165,80 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
   const totalHours = Math.max(2, differenceInHours(end, start));
   const rawDays = Math.max(1, Math.ceil(totalHours / 24));
 
+  const hourlyRate = Math.max(0, input.vehicle.pricing.hourlyRate);
+  const dailyRate = Math.max(0, input.vehicle.pricing.dailyRate);
+  const weeklyRate = Math.max(0, input.vehicle.pricing.weeklyRate);
+  const monthlyRate = Math.max(0, input.vehicle.pricing.monthlyRate);
+
   let durationUnits = rawDays;
   let baseAmount = 0;
 
   if (input.durationType === 'HOURLY') {
     durationUnits = totalHours;
-    baseAmount = durationUnits * input.vehicle.pricing.hourlyRate;
+    baseAmount = durationUnits * hourlyRate;
   } else if (input.durationType === 'WEEKLY') {
     durationUnits = Math.max(1, Math.ceil(rawDays / 7));
-    baseAmount = durationUnits * input.vehicle.pricing.weeklyRate;
+    baseAmount = durationUnits * weeklyRate;
   } else if (input.durationType === 'MONTHLY') {
     durationUnits = Math.max(1, Math.ceil(rawDays / 30));
-    baseAmount = durationUnits * input.vehicle.pricing.monthlyRate;
+    baseAmount = durationUnits * monthlyRate;
   } else {
     durationUnits = rawDays;
-    baseAmount = durationUnits * input.vehicle.pricing.dailyRate;
+    baseAmount = durationUnits * dailyRate;
   }
+
+  baseAmount = clampNonNegative(baseAmount);
 
   const weekendApplies = isWeekend(start) || isWeekend(end);
   const weekendSurcharge = weekendApplies
-    ? Math.round(baseAmount * Math.max(0, input.vehicle.pricing.weekendMultiplier - 1))
+    ? clampNonNegative(baseAmount * Math.max(0, input.vehicle.pricing.weekendMultiplier - 1))
     : 0;
 
   const addonsDaily = input.selectedAddonIds.reduce((sum, id) => {
     const addon = BOOKING_ADDONS.find((a) => a.id === id);
-    return sum + (addon ? addon.dailyPrice : 0);
+    return sum + (addon ? Math.max(0, addon.dailyPrice) : 0);
   }, 0);
-  const addonsAmount = addonsDaily * rawDays;
-  const additionalDriverAmount = input.additionalDriver ? ADDITIONAL_DRIVER_DAILY_RATE * rawDays : 0;
+  const addonsAmount = clampNonNegative(addonsDaily * rawDays);
+  const additionalDriverAmount = input.additionalDriver
+    ? clampNonNegative(ADDITIONAL_DRIVER_DAILY_RATE * rawDays)
+    : 0;
 
   const plan = INSURANCE_PLANS.find((p) => p.id === input.insurancePlan) ?? INSURANCE_PLANS[0];
-  const insuranceAmount = plan.dailyPrice * rawDays;
+  const insuranceAmount = clampNonNegative(Math.max(0, plan.dailyPrice) * rawDays);
 
-  const subtotalBeforeDiscount =
-    baseAmount + weekendSurcharge + addonsAmount + additionalDriverAmount + insuranceAmount;
+  const subtotal = clampNonNegative(
+    baseAmount + weekendSurcharge + addonsAmount + additionalDriverAmount + insuranceAmount
+  );
 
-  const vehicleDiscount = Math.round((baseAmount * (input.vehicle.pricing.discountPercent || 0)) / 100);
-  const couponPercentDiscount = input.couponDiscountPercent
-    ? Math.round((subtotalBeforeDiscount * input.couponDiscountPercent) / 100)
-    : 0;
-  const couponFlat = input.couponFlatDiscount ?? 0;
+  const vehicleDiscountPct = Math.max(0, Math.min(100, input.vehicle.pricing.discountPercent || 0));
+  const vehicleDiscount = clampNonNegative((baseAmount * vehicleDiscountPct) / 100);
+  const couponPercent = Math.max(0, Math.min(100, input.couponDiscountPercent || 0));
+  const couponPercentDiscount = couponPercent ? clampNonNegative((subtotal * couponPercent) / 100) : 0;
+  const couponFlat = Math.max(0, input.couponFlatDiscount ?? 0);
 
-  const discountAmount = Math.min(subtotalBeforeDiscount * 0.5, vehicleDiscount + couponPercentDiscount + couponFlat);
-  const taxableAmount = Math.max(0, subtotalBeforeDiscount - discountAmount);
-  const taxAmount = Math.round(taxableAmount * 0.18); // 18% GST
-  const securityDeposit = input.vehicle.pricing.securityDeposit;
-  const totalPayable = Math.round(taxableAmount + taxAmount);
+  const rawDiscount = vehicleDiscount + couponPercentDiscount + couponFlat;
+  const discountAmount = clampNonNegative(Math.min(subtotal * 0.5, rawDiscount));
+  const taxableAmount = clampNonNegative(subtotal - discountAmount);
+  const taxAmount = clampNonNegative(taxableAmount * GST_TAX_RATE);
+  const totalPayable = clampNonNegative(taxableAmount + taxAmount);
 
   return {
     validDates: true,
+    totalHours,
+    durationLabel: formatRentalDuration(totalHours),
     durationUnits,
     billableDays: rawDays,
-    baseAmount: Math.round(baseAmount),
+    baseAmount,
     weekendSurcharge,
     addonsAmount,
     additionalDriverAmount,
     insuranceAmount,
-    discountAmount: Math.round(discountAmount),
+    subtotal,
+    discountAmount,
+    taxableAmount,
+    taxRatePercent: GST_TAX_PERCENT,
     taxAmount,
-    securityDeposit,
+    securityDeposit: safeDeposit,
     totalPayable,
   };
 }

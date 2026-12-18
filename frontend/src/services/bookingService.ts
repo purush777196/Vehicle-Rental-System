@@ -1,6 +1,11 @@
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
 import type { Booking, BookingStatus } from '../types/domain';
+import {
+  calculateBookingPrice,
+  type PriceCalculationInput,
+  type PriceCalculationResult,
+} from '../utils/bookingCalculator';
 import { apiClient } from './apiClient';
 
 export function generateUniqueBookingReference(existingRefs: Set<string>): string {
@@ -20,6 +25,24 @@ export interface CreateBookingResult {
 }
 
 export const bookingService = {
+  async calculateQuote(input: PriceCalculationInput): Promise<PriceCalculationResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<PriceCalculationResult>('/pricing/calculate', {
+        vehicleId: input.vehicle.id,
+        pickupDate: input.pickupDate,
+        returnDate: input.returnDate,
+        durationType: input.durationType,
+        selectedAddonIds: input.selectedAddonIds,
+        additionalDriver: input.additionalDriver,
+        insurancePlan: input.insurancePlan,
+        couponDiscountPercent: input.couponDiscountPercent,
+        couponFlatDiscount: input.couponFlatDiscount,
+      });
+      return data;
+    }
+    return calculateBookingPrice(input);
+  },
+
   async listBookings(): Promise<Booking[]> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.get<Booking[]>('/bookings');
