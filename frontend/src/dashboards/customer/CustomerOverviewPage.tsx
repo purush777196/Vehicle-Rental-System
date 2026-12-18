@@ -15,7 +15,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ENV } from '../../config/env';
+import { favoriteService } from '../../services/favoriteService';
 import { getEffectiveVerificationStatus, userService } from '../../services/userService';
+import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import type { CustomerProfile } from '../../types/domain';
 import { useAppStore } from '../../store/appStore';
 import { useMockRepository } from '../../mocks/mockRepository';
@@ -29,8 +31,12 @@ import { formatDateTime, formatINR } from '../../utils/formatters';
 
 export const CustomerOverviewPage: React.FC = () => {
   const currentUser = useAppStore((s) => s.currentUser);
-  const { bookings, customers, vehicles, favoriteVehicleIds, toggleFavorite, toggleCompare, compareVehicleIds } =
+  const { bookings, customers, vehicles, favoriteVehicleIds, toggleCompare, compareVehicleIds } =
     useMockRepository();
+
+  const favoriteVehicles = Array.from(new Set(favoriteVehicleIds))
+    .map((id) => vehicles.find((v) => v.id === id))
+    .filter((v): v is NonNullable<typeof v> => Boolean(v && isApprovedActiveVehicle(v)));
 
   const myCustomerId = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
   const mockProfile = customers.find((c) => c.id === myCustomerId) || customers[0];
@@ -168,13 +174,29 @@ export const CustomerOverviewPage: React.FC = () => {
           ) : (
             <p className="text-sm text-slate-500">No upcoming pickups scheduled. Ready for your next drive?</p>
           )}
-          <div className="flex items-center justify-between pt-2 text-xs text-slate-500">
-            <span className="inline-flex items-center gap-1.5">
-              <Heart className="h-4 w-4 text-red-500 fill-red-500" /> {favoriteVehicleIds.length} Favorite Vehicles
-            </span>
-            <Link to="/customer/favorites" className="text-[#2563EB] font-semibold hover:underline">
-              View Saved →
-            </Link>
+          <div className="pt-2 space-y-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1.5" data-testid="dashboard-favorites-summary">
+                <Heart className="h-4 w-4 text-red-500 fill-red-500" /> {favoriteVehicles.length}{' '}
+                {favoriteVehicles.length === 1 ? 'Favorite Vehicle' : 'Favorite Vehicles'}
+              </span>
+              <Link to="/customer/favorites" className="text-[#2563EB] font-semibold hover:underline">
+                View Wishlist →
+              </Link>
+            </div>
+            {favoriteVehicles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {favoriteVehicles.slice(0, 3).map((fav) => (
+                  <Link
+                    key={fav.id}
+                    to={`/vehicles/${fav.id}`}
+                    className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-[#2563EB] transition-colors"
+                  >
+                    {fav.name}
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         </Card>
 
@@ -213,7 +235,9 @@ export const CustomerOverviewPage: React.FC = () => {
               vehicle={v}
               isFavorite={favoriteVehicleIds.includes(v.id)}
               isCompared={compareVehicleIds.includes(v.id)}
-              onToggleFavorite={toggleFavorite}
+              onToggleFavorite={(vid) => {
+                void favoriteService.toggleFavorite(vid, v.name);
+              }}
               onToggleCompare={toggleCompare}
             />
           ))}

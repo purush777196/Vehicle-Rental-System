@@ -8,6 +8,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 |---|---|---|
 | `authService.ts` | `/api/auth` | `POST /login`, `POST /logout`, `POST /register`, `GET /check-email`, `POST /forgot-password`, `POST /verify-otp` |
 | `userService.ts` | `/api/users`, `/api/customers` | `GET /customers/me`, `PUT /customers/me`, `POST /customers/me/driving-licence`, `GET /customers`, `PATCH /customers/{id}`, `GET /users/staff` |
+| `favoriteService.ts` | `/api/customers/me/favorites` | `GET /customers/me/favorites`, `POST /customers/me/favorites/{vehicleId}`, `DELETE /customers/me/favorites/{vehicleId}` |
 | `ownerService.ts` | `/api/owners` | `GET /owners`, `GET /owners/{id}/vehicles`, `POST /vehicles` |
 | `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (approved/active catalog & query filters), `GET /vehicles/{id}` |
 | `bookingService.ts` | `/api/bookings` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status` |
@@ -106,3 +107,15 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
   - `pickupDate`, `returnDate`: ISO date window checked against overlapping bookings & blocked dates in PostgreSQL.
   - `sortBy`: `POPULAR`, `PRICE_ASC`, `PRICE_DESC`, `RATING`.
 - `GET /api/vehicles/{id}`: Returns full details for a single approved, active vehicle.
+
+## Pending Backend Integration: Customer Favorites & Wishlist
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot wishlist/favorites controller. Frontend `favoriteService.ts` connects to `/api/customers/me/favorites` when `VITE_USE_MOCK_API=false` and persists non-sensitive demo favorites locally in `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoints
+- `GET /api/customers/me/favorites`: Returns the authenticated customer's saved approved, active favorite vehicles ordered by most recently added.
+- `POST /api/customers/me/favorites/{vehicleId}`: Idempotently adds a vehicle to the authenticated customer's wishlist (PostgreSQL unique constraint on `(customer_id, vehicle_id)` prevents duplicate entries).
+- `DELETE /api/customers/me/favorites/{vehicleId}`: Removes a vehicle from the authenticated customer's wishlist.
+
+### Ownership & Security Rules
+- Derive `customer_id` exclusively from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`); never accept `customerId` from request parameters or body.

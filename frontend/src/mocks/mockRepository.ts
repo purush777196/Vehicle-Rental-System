@@ -85,6 +85,7 @@ export interface MockRepositoryState {
   // Actions
   resetDemoData: () => void;
   toggleFavorite: (vehicleId: string) => void;
+  setFavoriteVehicleIds: (vehicleIds: string[]) => void;
   toggleCompare: (vehicleId: string) => void;
   clearCompare: () => void;
   recordRecentlyViewed: (vehicleId: string) => void;
@@ -165,11 +166,17 @@ export const useMockRepository = create<MockRepositoryState>()(
       resetDemoData: () => set({ ...INITIAL_DATA }),
 
       toggleFavorite: (vehicleId) =>
-        set((state) => ({
-          favoriteVehicleIds: state.favoriteVehicleIds.includes(vehicleId)
-            ? state.favoriteVehicleIds.filter((id) => id !== vehicleId)
-            : [...state.favoriteVehicleIds, vehicleId],
-        })),
+        set((state) => {
+          const exists = state.favoriteVehicleIds.includes(vehicleId);
+          return {
+            favoriteVehicleIds: exists
+              ? state.favoriteVehicleIds.filter((id) => id !== vehicleId)
+              : Array.from(new Set([vehicleId, ...state.favoriteVehicleIds])),
+          };
+        }),
+
+      setFavoriteVehicleIds: (vehicleIds) =>
+        set({ favoriteVehicleIds: Array.from(new Set(vehicleIds)) }),
 
       toggleCompare: (vehicleId) =>
         set((state) => {
