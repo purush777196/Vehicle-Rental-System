@@ -256,6 +256,8 @@ export interface Booking {
   status: BookingStatus;
   paymentStatus: PaymentStatus;
   addons: string[];
+  additionalDriver?: boolean;
+  additionalDriverName?: string;
   insurancePlan: 'BASIC' | 'STANDARD' | 'ZERO_DEP';
   baseAmount: number;
   addonsAmount: number;
