@@ -8,9 +8,7 @@ import { VehicleCard } from '../../components/common/VehicleCard';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { StatusBadge } from '../../components/ui/StatusBadge';
-import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { Input } from '../../components/ui/Input';
-import { Switch } from '../../components/ui/Switch';
 import { InvoicePreviewModal } from '../../components/common/InvoicePreviewModal';
 import type { Booking } from '../../types/domain';
 import { formatDate, formatINR } from '../../utils/formatters';
@@ -301,62 +299,4 @@ export const CustomerSupportPage: React.FC = () => {
   );
 };
 
-export const CustomerProfilePage: React.FC = () => {
-  const { customers, updateCustomer } = useMockRepository();
-  const profile = customers[0];
-  const [name, setName] = useState(profile.name);
-  const [phone, setPhone] = useState(profile.phone);
-  const [address, setAddress] = useState(profile.address);
-  const [emergencyPhone, setEmergencyPhone] = useState(profile.emergencyContactPhone);
-  const [smsAlerts, setSmsAlerts] = useState(true);
-  const [emailInvoices, setEmailInvoices] = useState(true);
-
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Customer Profile, KYC & Preferences" subtitle="Manage driving licence preview, address, emergency contact, and notifications." />
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Card className="lg:col-span-7 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold">Personal & Address Details</h2>
-            <StatusBadge status={profile.verificationStatus} />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="Full Name" value={name} onChange={(e) => setName(e.target.value)} />
-            <Input label="Mobile Number" value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </div>
-          <Input label="Residential Address" value={address} onChange={(e) => setAddress(e.target.value)} />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="Emergency Contact" value={profile.emergencyContactName} readOnly />
-            <Input label="Emergency Phone" value={emergencyPhone} onChange={(e) => setEmergencyPhone(e.target.value)} />
-          </div>
-          <FileUploadPreview label="Driving Licence Upload Preview" initialFileName={profile.licencePreviewLabel} />
-          <Button
-            onClick={() => {
-              updateCustomer(profile.id, { name, phone, address, emergencyContactPhone: emergencyPhone });
-              toast.success('Profile updated in demo repository');
-            }}
-          >
-            Save Profile Changes
-          </Button>
-        </Card>
-
-        <Card className="lg:col-span-5 space-y-5">
-          <div className="space-y-2">
-            <h2 className="text-base font-bold">Saved Payment Placeholders</h2>
-            <p className="text-xs text-slate-500">Masked demo identifiers only — no real card numbers stored.</p>
-            {profile.savedPaymentMasks.map((mask) => (
-              <div key={mask} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-mono">
-                {mask}
-              </div>
-            ))}
-          </div>
-          <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <h2 className="text-base font-bold">Notification Preferences</h2>
-            <Switch checked={smsAlerts} onChange={setSmsAlerts} label="SMS Pickup & OTP Alerts" />
-            <Switch checked={emailInvoices} onChange={setEmailInvoices} label="Email GST Invoices" />
-          </div>
-        </Card>
-      </div>
-    </div>
-  );
-};
+export { CustomerProfilePage } from './CustomerProfilePage';

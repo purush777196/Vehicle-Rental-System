@@ -7,7 +7,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | Service File | Base Endpoint | Planned Operations |
 |---|---|---|
 | `authService.ts` | `/api/auth` | `POST /login`, `POST /register`, `POST /forgot-password`, `POST /verify-otp` |
-| `userService.ts` | `/api/users`, `/api/customers` | `GET /customers`, `PATCH /customers/{id}`, `GET /users/staff` |
+| `userService.ts` | `/api/users`, `/api/customers` | `GET /customers/me`, `PUT /customers/me`, `GET /customers`, `PATCH /customers/{id}`, `GET /users/staff` |
 | `ownerService.ts` | `/api/owners` | `GET /owners`, `GET /owners/{id}/vehicles`, `POST /vehicles` |
 | `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (with query filters), `GET /vehicles/{id}` |
 | `bookingService.ts` | `/api/bookings` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status` |
@@ -21,3 +21,26 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | `analyticsService.ts` | `/api/analytics` | `GET /analytics/revenue-forecast`, `GET /analytics/summary` |
 | `notificationService.ts` | `/api/notifications` | `GET /notifications`, `PATCH /notifications/{id}/read` |
 | `adminService.ts` | `/api/admin` | `GET /admin/audit-logs`, `GET /admin/coupons` |
+
+## Pending Backend Integration: Customer Profile Management
+
+> **Status:** Pending — `backend/` does not yet contain the shared Spring Boot + Spring Security foundation. Frontend `userService.ts` runs against `mockRepository` when `VITE_USE_MOCK_API=true` and routes to `GET /api/customers/me` and `PUT /api/customers/me` when `VITE_USE_MOCK_API=false`.
+
+### Endpoints
+- `GET /api/customers/me`: Returns `CustomerProfileResponse` for the authenticated customer resolved strictly from the security context (`Authentication` principal / JWT subject).
+- `PUT /api/customers/me`: Accepts `UpdateCustomerProfileRequest`, validates fields server-side, updates the authenticated customer's record in PostgreSQL, and returns the updated `CustomerProfileResponse`.
+
+### Expected Request DTO (`UpdateCustomerProfileRequest`)
+- `name` (`@NotBlank`, `@Size(min = 2, max = 100)`)
+- `phone` (`@NotBlank`, `@Pattern(regexp = "^(\\+91[\\s-]?)?[6-9]\\d{9}$")`)
+- `dateOfBirth` (`@NotNull`, `@Past`, minimum age 18 enforced)
+- `address` (`@NotBlank`, `@Size(min = 5, max = 250)`)
+- `city` (`@NotBlank`, `@Size(min = 2, max = 80)`)
+- `state` (`@NotBlank`, `@Size(min = 2, max = 80)`)
+- `pinCode` (`@NotBlank`, `@Pattern(regexp = "^[1-9]\\d{5}$")`)
+- `emergencyContactName` (`@NotBlank`, `@Size(min = 2, max = 100)`)
+- `emergencyContactPhone` (`@NotBlank`, `@Pattern(regexp = "^(\\+91[\\s-]?)?[6-9]\\d{9}$")`)
+
+### Security & Ownership Guarantees Required
+- `@PreAuthorize("hasRole('CUSTOMER')")` on `/api/customers/me` endpoints.
+- Never accept `customerId` or `email` from the request body for profile ownership or modification; `email` remains read-only.

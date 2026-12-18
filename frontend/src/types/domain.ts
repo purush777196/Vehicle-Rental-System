@@ -123,8 +123,10 @@ export interface CustomerProfile {
   name: string;
   email: string;
   phone: string;
+  dateOfBirth: string;
   city: string;
   state: string;
+  pinCode: string;
   address: string;
   drivingLicenceNumber: string;
   drivingLicenceExpiry: string;
@@ -138,6 +140,18 @@ export interface CustomerProfile {
   loyaltyTier: 'SILVER' | 'GOLD' | 'PLATINUM';
   status: 'ACTIVE' | 'SUSPENDED';
   savedPaymentMasks: string[];
+}
+
+export interface CustomerProfileUpdatePayload {
+  name: string;
+  phone: string;
+  dateOfBirth: string;
+  address: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
 }
 
 export interface VehicleOwner {

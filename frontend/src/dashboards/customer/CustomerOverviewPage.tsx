@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CalendarCheck,
@@ -7,8 +7,16 @@ import {
   Clock,
   Heart,
   IndianRupee,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
+  ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { ENV } from '../../config/env';
+import { userService } from '../../services/userService';
+import type { CustomerProfile } from '../../types/domain';
 import { useAppStore } from '../../store/appStore';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { StatCard } from '../../components/ui/StatCard';
@@ -21,10 +29,32 @@ import { formatDateTime, formatINR } from '../../utils/formatters';
 
 export const CustomerOverviewPage: React.FC = () => {
   const currentUser = useAppStore((s) => s.currentUser);
-  const { bookings, vehicles, favoriteVehicleIds, toggleFavorite, toggleCompare, compareVehicleIds } =
+  const { bookings, customers, vehicles, favoriteVehicleIds, toggleFavorite, toggleCompare, compareVehicleIds } =
     useMockRepository();
 
   const myCustomerId = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
+  const mockProfile = customers.find((c) => c.id === myCustomerId) || customers[0];
+  const [liveProfile, setLiveProfile] = useState<CustomerProfile | null>(null);
+
+  useEffect(() => {
+    if (ENV.USE_MOCK_API) return;
+    let active = true;
+    userService
+      .getMyProfile(myCustomerId)
+      .then((data) => {
+        if (active) setLiveProfile(data);
+      })
+      .catch(() => {
+        // Keep fallback state if profile summary request fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [myCustomerId]);
+
+  const profileSummary = ENV.USE_MOCK_API ? mockProfile : liveProfile || mockProfile;
+  const displayName = profileSummary?.name || currentUser?.name || 'Aarav Sharma';
+
   const myBookings = bookings.filter((b) => b.customerId === myCustomerId || b.customerId === 'cust-01');
   const activeCount = myBookings.filter((b) => b.status === 'ACTIVE').length;
   const upcoming = myBookings.filter((b) => ['PENDING', 'CONFIRMED', 'READY_FOR_PICKUP'].includes(b.status));
@@ -40,7 +70,7 @@ export const CustomerOverviewPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Welcome back, ${currentUser?.name || 'Aarav Sharma'}`}
+        title={`Welcome back, ${displayName}`}
         subtitle="Manage your reservations, upcoming pickups, saved fleet, and invoices."
         actions={
           <>
@@ -57,6 +87,46 @@ export const CustomerOverviewPage: React.FC = () => {
           </>
         }
       />
+
+      {profileSummary && (
+        <Card className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-4 min-w-0">
+            <div className="h-12 w-12 rounded-full bg-[#2563EB] text-white font-bold text-sm flex items-center justify-center shrink-0">
+              {profileSummary.name.slice(0, 2).toUpperCase()}
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">{profileSummary.name}</h2>
+                <StatusBadge status={profileSummary.verificationStatus} />
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-[#2563EB]">
+                  {profileSummary.loyaltyTier}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <Mail className="h-3.5 w-3.5" /> {profileSummary.email}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Phone className="h-3.5 w-3.5" /> {profileSummary.phone}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5" />
+                  {[profileSummary.city, profileSummary.state].filter(Boolean).join(', ')}
+                  {profileSummary.pinCode ? ` - ${profileSummary.pinCode}` : ''}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="h-3.5 w-3.5" /> Emergency: {profileSummary.emergencyContactName}
+                </span>
+              </div>
+            </div>
+          </div>
+          <Link to="/customer/profile" className="shrink-0">
+            <Button variant="outline" size="sm" leftIcon={<Pencil className="h-3.5 w-3.5" />}>
+              Manage Profile
+            </Button>
+          </Link>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <StatCard title="Total Bookings" value={myBookings.length} icon={<CalendarCheck className="h-5 w-5" />} />
