@@ -124,6 +124,7 @@ export interface MockRepositoryState {
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   addNotification: (notif: AppNotification) => void;
+  addCustomer: (customer: CustomerProfile) => void;
   updateCustomer: (id: string, patch: Partial<CustomerProfile>) => void;
   updateOwner: (id: string, patch: Partial<VehicleOwner>) => void;
   addCoupon: (coupon: Coupon) => void;
@@ -466,6 +467,11 @@ export const useMockRepository = create<MockRepositoryState>()(
 
       addNotification: (notif) =>
         set((state) => ({ notifications: [notif, ...state.notifications] })),
+
+      addCustomer: (customer) =>
+        set((state) => ({
+          customers: [customer, ...state.customers],
+        })),
 
       updateCustomer: (id, patch) =>
         set((state) => ({
