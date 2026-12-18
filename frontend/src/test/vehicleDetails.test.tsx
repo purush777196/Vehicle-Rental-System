@@ -88,8 +88,8 @@ describe('Vehicle Details & Image Gallery', () => {
     expect(screen.getByRole('heading', { name: /customer ratings & reviews/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /similar vehicles/i })).toBeInTheDocument();
 
-    // Book Now navigates to booking workflow
-    await user.click(screen.getAllByRole('button', { name: /^book now$/i })[0]);
+    // Continue Booking navigates to booking workflow
+    await user.click(screen.getByRole('button', { name: /^continue booking$/i }));
     const target = await screen.findByTestId('booking-target');
     expect(target.textContent).toContain(`/customer/book?vehicleId=${targetVehicle.id}`);
   });

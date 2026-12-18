@@ -12,7 +12,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | `ownerService.ts` | `/api/owners` | `GET /owners`, `GET /owners/{id}/vehicles`, `POST /vehicles` |
 | `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (approved/active catalog & query filters), `GET /vehicles/{id}` |
 | `bookingService.ts` | `/api/bookings` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status` |
-| `availabilityService.ts` | `/api/availability` | `GET /availability/check?vehicleId&pickupDate&returnDate` |
+| `availabilityService.ts` | `/api/availability` | `GET /availability/check?vehicleId&pickupDate&returnDate`, `GET /availability/calendar?vehicleId&month` |
 | `fleetService.ts` | `/api/fleet` | `GET /fleet/branches`, `PATCH /fleet/vehicles/{id}/status`, `POST /fleet/transfers` |
 | `inspectionService.ts` | `/api/inspections` | `GET /inspections`, `POST /inspections` |
 | `maintenanceService.ts` | `/api/maintenance` | `GET /maintenance`, `POST /maintenance`, `PATCH /maintenance/{id}` |
@@ -119,3 +119,14 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 
 ### Ownership & Security Rules
 - Derive `customer_id` exclusively from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`); never accept `customerId` from request parameters or body.
+
+## Pending Backend Integration: Vehicle Availability Calendar
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot availability service. Frontend `availabilityService.ts` targets `/api/availability/calendar` and `/api/availability/check` when `VITE_USE_MOCK_API=false`, and derives booked/blocked/maintenance periods from `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoints
+- `GET /api/availability/calendar?vehicleId={id}&month={YYYY-MM}`: Returns `{ vehicleId, periods: [{ startDate, endDate, type: 'BOOKED' | 'BLOCKED' | 'MAINTENANCE', reference }] }`.
+- `GET /api/availability/check?vehicleId={id}&pickupDate={iso}&returnDate={iso}`: Checks overlapping reservations, owner-blocked dates, and scheduled/in-progress maintenance windows, returning `{ available, conflictRef, reason }`.
+
+### Concurrency & Revalidation Rules
+- Frontend calendar checks are UX previews only; the backend **must** revalidate availability inside a PostgreSQL transaction (`SELECT ... FOR UPDATE` or exclusion constraint) before confirming any booking.
