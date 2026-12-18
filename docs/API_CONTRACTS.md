@@ -141,10 +141,10 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - **Server-Side Pricing:** Recompute base rental, add-ons, additional driver charge, insurance, coupon discounts, 18% GST, and security deposit on the server rather than trusting client-computed totals.
 - **Transactional Concurrency Control:** Lock the vehicle row / date interval in PostgreSQL (`SELECT ... FOR UPDATE` or `EXCLUDE USING gist`) to prevent overlapping bookings and duplicate submissions.
 
-## Pending Backend Integration: Rental Price Calculation (`POST /api/pricing/calculate`)
+## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
-> **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.
 
 ### Endpoint & Guarantees
-- `POST /api/pricing/calculate`: Computes and returns `{ validDates, totalHours, durationLabel, durationUnits, billableDays, baseAmount, weekendSurcharge, addonsAmount, additionalDriverAmount, insuranceAmount, subtotal, discountAmount, taxableAmount, taxRatePercent, taxAmount, securityDeposit, totalPayable }`.
-- Server-side pricing must independently fetch authoritative vehicle rates, add-on tariffs, insurance rates, and coupon rules from PostgreSQL, reject invalid durations or negative amounts, and recompute final payable totals before persisting any booking.
+- `POST /api/pricing/calculate`: Accepts `{ vehicleId, pickupDate, returnDate, durationType, selectedAddonIds, addonQuantities, additionalDriver, insurancePlan, couponDiscountPercent, couponFlatDiscount }` and returns `{ validDates, totalHours, durationLabel, durationUnits, billableDays, baseAmount, weekendSurcharge, addonsAmount, additionalDriverAmount, insuranceAmount, subtotal, discountAmount, taxableAmount, taxRatePercent, taxAmount, securityDeposit, totalPayable }`.
+- **Add-on Eligibility & Conflict Validation:** The backend must validate each add-on's category compatibility against the selected vehicle category, enforce availability flags and maximum allowed quantities per booking, reject incompatible/duplicate add-on combinations, and recompute add-on, insurance, and final payable totals before persisting any reservation.
