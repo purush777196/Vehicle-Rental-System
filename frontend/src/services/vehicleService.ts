@@ -224,11 +224,20 @@ export const vehicleService = {
     return filterAndSortVehicles(useMockRepository.getState().vehicles, filters);
   },
 
-  async getVehicleById(id: string): Promise<Vehicle | undefined> {
+  async getVehicleById(id: string, onlyApprovedActive = true): Promise<Vehicle | undefined> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.get<Vehicle>(`/vehicles/${id}`);
+      if (onlyApprovedActive && !isApprovedActiveVehicle(data)) {
+        return undefined;
+      }
       return data;
     }
-    return useMockRepository.getState().vehicles.find((v) => v.id === id);
+
+    const found = useMockRepository.getState().vehicles.find((v) => v.id === id);
+    if (!found) return undefined;
+    if (onlyApprovedActive && !isApprovedActiveVehicle(found)) {
+      return undefined;
+    }
+    return found;
   },
 };
