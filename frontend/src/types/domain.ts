@@ -30,7 +30,9 @@ export type BookingStatus =
   | 'REJECTED'
   | 'NO_SHOW';
 
-export type VerificationStatus = 'VERIFIED' | 'PENDING' | 'REJECTED' | 'NOT_SUBMITTED';
+export type VerificationStatus = 'VERIFIED' | 'PENDING' | 'REJECTED' | 'NOT_SUBMITTED' | 'EXPIRED';
+
+export type LicenceCategory = 'LMV' | 'MCWG' | 'MCWOG' | 'LMV_MCWG' | 'TRANSPORT';
 
 export type PaymentStatus = 'PAID' | 'PENDING' | 'FAILED' | 'REFUNDED' | 'PARTIAL_REFUND';
 
@@ -129,9 +131,14 @@ export interface CustomerProfile {
   pinCode: string;
   address: string;
   drivingLicenceNumber: string;
+  drivingLicenceIssueDate?: string;
   drivingLicenceExpiry: string;
+  drivingLicenceCategory?: LicenceCategory;
   licencePreviewLabel: string;
+  licenceBackLabel?: string;
   verificationStatus: VerificationStatus;
+  licenceRejectionReason?: string;
+  licenceSubmittedAt?: string;
   emergencyContactName: string;
   emergencyContactPhone: string;
   joinedDate: string;
@@ -152,6 +159,15 @@ export interface CustomerProfileUpdatePayload {
   pinCode: string;
   emergencyContactName: string;
   emergencyContactPhone: string;
+}
+
+export interface DrivingLicenceSubmitPayload {
+  licenceNumber: string;
+  issueDate: string;
+  expiryDate: string;
+  category: LicenceCategory;
+  frontFile: File;
+  backFile: File;
 }
 
 export interface VehicleOwner {

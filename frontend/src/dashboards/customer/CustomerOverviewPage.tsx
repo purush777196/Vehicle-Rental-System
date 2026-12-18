@@ -15,7 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ENV } from '../../config/env';
-import { userService } from '../../services/userService';
+import { getEffectiveVerificationStatus, userService } from '../../services/userService';
 import type { CustomerProfile } from '../../types/domain';
 import { useAppStore } from '../../store/appStore';
 import { useMockRepository } from '../../mocks/mockRepository';
@@ -97,7 +97,7 @@ export const CustomerOverviewPage: React.FC = () => {
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">{profileSummary.name}</h2>
-                <StatusBadge status={profileSummary.verificationStatus} />
+                <StatusBadge status={getEffectiveVerificationStatus(profileSummary)} />
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-[#2563EB]">
                   {profileSummary.loyaltyTier}
                 </span>
@@ -120,11 +120,18 @@ export const CustomerOverviewPage: React.FC = () => {
               </div>
             </div>
           </div>
-          <Link to="/customer/profile" className="shrink-0">
-            <Button variant="outline" size="sm" leftIcon={<Pencil className="h-3.5 w-3.5" />}>
-              Manage Profile
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link to="/customer/profile#driving-licence">
+              <Button variant="outline" size="sm" leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}>
+                Driving Licence
+              </Button>
+            </Link>
+            <Link to="/customer/profile">
+              <Button variant="outline" size="sm" leftIcon={<Pencil className="h-3.5 w-3.5" />}>
+                Manage Profile
+              </Button>
+            </Link>
+          </div>
         </Card>
       )}
 

@@ -28,6 +28,8 @@ const STATUS_STYLE_MAP: Record<string, string> = {
   LOW: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
   CANCELLED: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
   REJECTED: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+  EXPIRED: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+  NOT_SUBMITTED: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
   FAILED: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
   OVERDUE: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
   EMERGENCY: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
