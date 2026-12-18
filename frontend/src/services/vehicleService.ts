@@ -14,16 +14,37 @@ export interface VehicleFilterParams {
   minSeats?: number;
   minRating?: number;
   onlyAvailable?: boolean;
+  onlyApprovedActive?: boolean;
   sortBy?: 'PRICE_ASC' | 'PRICE_DESC' | 'RATING' | 'POPULAR';
+}
+
+export function isApprovedActiveVehicle(vehicle: Vehicle): boolean {
+  return (
+    !vehicle.archived &&
+    vehicle.approvalStatus === 'APPROVED' &&
+    vehicle.status !== 'INACTIVE' &&
+    vehicle.status !== 'PENDING_APPROVAL'
+  );
 }
 
 export const vehicleService = {
   async listVehicles(filters?: VehicleFilterParams): Promise<Vehicle[]> {
+    const enforceApprovedActive = filters?.onlyApprovedActive !== false;
+
     if (!ENV.USE_MOCK_API) {
-      const { data } = await apiClient.get<Vehicle[]>('/vehicles', { params: filters });
-      return data;
+      const { data } = await apiClient.get<Vehicle[]>('/vehicles', {
+        params: {
+          ...filters,
+          approvalStatus: enforceApprovedActive ? 'APPROVED' : undefined,
+          activeOnly: enforceApprovedActive ? true : undefined,
+        },
+      });
+      return enforceApprovedActive ? data.filter(isApprovedActiveVehicle) : data;
     }
-    let items = useMockRepository.getState().vehicles.filter((v) => !v.archived);
+
+    let items = useMockRepository
+      .getState()
+      .vehicles.filter((v) => (enforceApprovedActive ? isApprovedActiveVehicle(v) : !v.archived));
     if (filters?.search) {
       const q = filters.search.toLowerCase();
       items = items.filter(
