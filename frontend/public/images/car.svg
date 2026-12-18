@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <linearGradient id="body" x1="150" y1="180" x2="650" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" rx="24" fill="url(#bg)"/>
+  <ellipse cx="400" cy="340" rx="270" ry="22" fill="#020617" opacity="0.65"/>
+  <path d="M160 285 C165 250 205 225 255 215 L330 165 C375 152 470 152 525 170 L595 215 C640 225 660 248 662 285 Z" fill="url(#body)"/>
+  <path d="M275 215 L340 172 C382 162 465 162 512 178 L565 215 Z" fill="#0F172A" opacity="0.85"/>
+  <rect x="615" y="240" width="38" height="14" rx="7" fill="#FBBF24"/>
+  <rect x="164" y="244" width="24" height="12" rx="6" fill="#EF4444"/>
+  <circle cx="255" cy="300" r="46" fill="#0F172A" stroke="#CBD5E1" stroke-width="6"/>
+  <circle cx="255" cy="300" r="22" fill="#475569"/>
+  <circle cx="565" cy="300" r="46" fill="#0F172A" stroke="#CBD5E1" stroke-width="6"/>
+  <circle cx="565" cy="300" r="22" fill="#475569"/>
+  <text x="40" y="54" fill="#93C5FD" font-family="Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="2">DRIVESPHERE SEDAN</text>
+</svg>

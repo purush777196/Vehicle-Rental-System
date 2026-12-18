@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#020617"/>
+      <stop offset="100%" stop-color="#1E1B4B"/>
+    </linearGradient>
+    <linearGradient id="lux" x1="140" y1="180" x2="670" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2E8F0"/>
+      <stop offset="50%" stop-color="#94A3B8"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" rx="24" fill="url(#bg)"/>
+  <ellipse cx="400" cy="342" rx="285" ry="20" fill="#000000" opacity="0.7"/>
+  <path d="M135 288 C145 252 195 225 255 215 L345 162 C410 148 510 154 575 182 L630 218 C670 230 680 255 680 288 Z" fill="url(#lux)"/>
+  <path d="M278 214 L352 170 C408 160 495 164 552 186 L600 214 Z" fill="#0F172A" opacity="0.92"/>
+  <rect x="630" y="242" width="42" height="10" rx="5" fill="#60A5FA"/>
+  <circle cx="245" cy="298" r="46" fill="#0F172A" stroke="#F8FAFC" stroke-width="5"/>
+  <circle cx="245" cy="298" r="24" fill="#334155"/>
+  <circle cx="578" cy="298" r="46" fill="#0F172A" stroke="#F8FAFC" stroke-width="5"/>
+  <circle cx="578" cy="298" r="24" fill="#334155"/>
+  <text x="40" y="54" fill="#FBBF24" font-family="Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="2">DRIVESPHERE LUXURY</text>
+</svg>

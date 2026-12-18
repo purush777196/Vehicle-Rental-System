@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <rect width="800" height="450" rx="24" fill="#080D1A"/>
+  <circle cx="270" cy="240" r="88" fill="#0F172A" stroke="#3B82F6" stroke-width="6"/>
+  <circle cx="530" cy="240" r="88" fill="#0F172A" stroke="#16A34A" stroke-width="6"/>
+  <text x="270" y="236" text-anchor="middle" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="28" font-weight="800">100%</text>
+  <text x="270" y="264" text-anchor="middle" fill="#93C5FD" font-family="Inter, sans-serif" font-size="13">INSPECTED</text>
+  <text x="530" y="236" text-anchor="middle" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="28" font-weight="800">24/7</text>
+  <text x="530" y="264" text-anchor="middle" fill="#86EFAC" font-family="Inter, sans-serif" font-size="13">ROADSIDE RSA</text>
+  <text x="400" y="88" text-anchor="middle" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="22" font-weight="700">DIGITAL COCKPIT &amp; TELEMETRY READY</text>
+</svg>

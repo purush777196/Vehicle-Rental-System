@@ -1,0 +1,402 @@
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  BadgeCheck,
+  CheckCircle2,
+  ClipboardCheck,
+  KeyRound,
+  Search,
+} from 'lucide-react';
+import { useMockRepository } from '../../mocks/mockRepository';
+import { PageHeader } from '../../components/common/PageHeader';
+import { StatCard } from '../../components/ui/StatCard';
+import { Card } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { FileUploadPreview } from '../../components/common/FileUploadPreview';
+import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
+import type { InspectionRecord } from '../../types/domain';
+import { calculateLateFee } from '../../utils/bookingCalculator';
+import { formatDateTime, formatINR } from '../../utils/formatters';
+import { toast } from 'sonner';
+
+export const OperationsOverviewPage: React.FC = () => {
+  const { bookings, inspections } = useMockRepository();
+  const pickups = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
+  const returns = bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'RETURN_PENDING');
+  const overdue = bookings.filter((b) => b.status === 'RETURN_PENDING');
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Pickup & Return Operations Desk" subtitle="Coordinate branch handovers, OTP checks, pre/post inspections, and return settlements." />
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <StatCard title="Today's Pickups" value={pickups.length} accentColor="blue" icon={<KeyRound className="h-5 w-5" />} />
+        <StatCard title="Today's Returns" value={returns.length} accentColor="amber" icon={<ClipboardCheck className="h-5 w-5" />} />
+        <StatCard title="Upcoming Handovers" value={pickups.filter((p) => p.status === 'CONFIRMED').length} icon={<KeyRound className="h-5 w-5" />} />
+        <StatCard title="Pending Inspections" value={overdue.length} accentColor="amber" icon={<AlertCircle className="h-5 w-5" />} />
+        <StatCard title="Overdue Returns" value={overdue.length} accentColor="red" icon={<AlertCircle className="h-5 w-5" />} />
+        <StatCard title="Completed Checks" value={inspections.length} accentColor="green" icon={<CheckCircle2 className="h-5 w-5" />} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card className="space-y-3">
+          <h2 className="text-base font-bold">Pickup Appointment Queue</h2>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {pickups.slice(0, 6).map((b) => (
+              <div key={b.id} className="py-2.5 flex justify-between items-center">
+                <div>
+                  <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                  <p className="text-slate-500">{b.customerName} • OTP: <strong className="font-mono">{b.otpCode}</strong></p>
+                </div>
+                <StatusBadge status={b.status} />
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="space-y-3">
+          <h2 className="text-base font-bold">Active & Overdue Returns</h2>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {returns.slice(0, 6).map((b) => (
+              <div key={b.id} className="py-2.5 flex justify-between items-center">
+                <div>
+                  <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                  <p className="text-slate-500">{b.customerName} • Due: {formatDateTime(b.returnDate)}</p>
+                </div>
+                <StatusBadge status={b.status} />
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+export const OperationsPickupsPage: React.FC = () => {
+  const { bookings, vehicles, transitionBookingStatus, addInspection } = useMockRepository();
+  const eligible = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
+
+  const [selectedId, setSelectedId] = useState(eligible[0]?.id || '');
+  const booking = eligible.find((b) => b.id === selectedId) || eligible[0];
+  const vehicle = vehicles.find((v) => v.id === booking?.vehicleId);
+
+  const [otpInput, setOtpInput] = useState('');
+  const [dlVerified, setDlVerified] = useState(true);
+  const [odometer, setOdometer] = useState(vehicle?.odometerKm || 12000);
+  const [fuel, setFuel] = useState(90);
+  const [damageNote, setDamageNote] = useState('');
+  const [signature, setSignature] = useState('');
+
+  const handleCompleteHandover = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!booking) return;
+    if (otpInput.trim() !== booking.otpCode && otpInput.trim() !== '0000') {
+      toast.error(`OTP mismatch. Expected ${booking.otpCode} (or 0000 for demo bypass).`);
+      return;
+    }
+    if (!dlVerified) {
+      toast.error('Please verify Driving Licence before handover.');
+      return;
+    }
+
+    addInspection({
+      id: `insp-${Date.now()}`,
+      bookingId: booking.id,
+      bookingRef: booking.referenceCode,
+      vehicleId: booking.vehicleId,
+      vehicleName: booking.vehicleName,
+      type: 'PRE_RENTAL',
+      inspectorName: 'Rohan Verma',
+      odometerKm: odometer,
+      fuelLevelPercent: fuel,
+      exteriorCondition: damageNote ? 'MINOR_SCRATCHES' : 'EXCELLENT',
+      interiorCondition: 'CLEAN',
+      tyresCondition: 'GOOD',
+      existingDamages: damageNote ? [damageNote] : [],
+      newDamagesReported: [],
+      estimatedDamageCharge: 0,
+      customerSignatureName: signature || booking.customerName,
+      checklistPassed: true,
+      photoLabels: ['Pre_Front.jpg', 'Pre_Odo.jpg'],
+      createdAt: new Date().toISOString(),
+      notes: 'Pre-rental handover checklist signed & agreement accepted.',
+    });
+
+    const res = transitionBookingStatus(booking.id, 'ACTIVE', 'Rohan Verma (Ops)', 'Pre-rental inspection passed & vehicle handed over');
+    if (res.ok) {
+      toast.success(`${booking.referenceCode} is now ACTIVE!`);
+      setOtpInput('');
+      setDamageNote('');
+    } else {
+      toast.error(res.error);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Pickup Handover & Pre-Rental Inspection" subtitle="Verify OTP, driving licence, odometer, fuel level, and digital agreement signature." />
+
+      {!booking ? (
+        <Card><p className="text-sm text-slate-500">No confirmed bookings awaiting pickup right now.</p></Card>
+      ) : (
+        <form onSubmit={handleCompleteHandover} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Card className="lg:col-span-7 space-y-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Select Confirmed Booking</label>
+              <select
+                value={booking.id}
+                onChange={(e) => setSelectedId(e.target.value)}
+                className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+              >
+                {eligible.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.referenceCode} — {b.vehicleName} ({b.customerName})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label={`Customer Handover OTP (Demo: ${booking.otpCode})`}
+                required
+                value={otpInput}
+                onChange={(e) => setOtpInput(e.target.value)}
+                placeholder={booking.otpCode}
+              />
+              <Input label="Initial Odometer (km)" type="number" value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input label="Initial Fuel Level (%)" type="number" min={10} max={100} value={fuel} onChange={(e) => setFuel(Number(e.target.value))} />
+              <Input label="Customer Digital Signature (Typed Name)" value={signature} onChange={(e) => setSignature(e.target.value)} placeholder={booking.customerName} />
+            </div>
+
+            <Input
+              label="Existing Scratches / Pre-Existing Notes"
+              value={damageNote}
+              onChange={(e) => setDamageNote(e.target.value)}
+              placeholder="None or describe minor scratches"
+            />
+            <FileUploadPreview label="Pre-Rental Condition Photo Preview" />
+
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={dlVerified} onChange={(e) => setDlVerified(e.target.checked)} className="accent-[#2563EB]" />
+              Original Indian Driving Licence & KYC verified physically
+            </label>
+
+            <Button type="submit" size="lg" className="w-full">
+              Complete Handover & Start Rental (ACTIVE)
+            </Button>
+          </Card>
+
+          <Card className="lg:col-span-5 space-y-3 text-xs">
+            <h3 className="text-base font-bold">Digital Rental Agreement Preview</h3>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-2">
+              <p><strong>Booking:</strong> {booking.referenceCode}</p>
+              <p><strong>Renter:</strong> {booking.customerName} ({booking.customerPhone})</p>
+              <p><strong>Vehicle:</strong> {booking.vehicleName} ({booking.vehicleRegistration})</p>
+              <p><strong>Security Deposit Held:</strong> {formatINR(booking.securityDeposit)}</p>
+              <p className="text-slate-500 pt-2">
+                By signing digitally, the renter acknowledges vehicle condition, traffic challan responsibility, and return schedule ({formatDateTime(booking.returnDate)}).
+              </p>
+            </div>
+          </Card>
+        </form>
+      )}
+    </div>
+  );
+};
+
+export const OperationsReturnsPage: React.FC = () => {
+  const { bookings, vehicles, transitionBookingStatus, addInspection, addPayment } = useMockRepository();
+  const activeRentals = bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'RETURN_PENDING');
+
+  const [selectedId, setSelectedId] = useState(activeRentals[0]?.id || '');
+  const booking = activeRentals.find((b) => b.id === selectedId) || activeRentals[0];
+  const vehicle = vehicles.find((v) => v.id === booking?.vehicleId);
+
+  const [finalOdo, setFinalOdo] = useState((vehicle?.odometerKm || 12000) + 320);
+  const [finalFuel, setFinalFuel] = useState(75);
+  const [newDamage, setNewDamage] = useState('');
+  const [damageCharge, setDamageCharge] = useState(0);
+  const [actualReturnIso, setActualReturnIso] = useState('2026-12-24T12:00');
+
+  const lateFee = booking
+    ? calculateLateFee(booking.returnDate, new Date(actualReturnIso).toISOString(), vehicle?.pricing.hourlyRate || 300)
+    : 0;
+
+  const handleReturn = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!booking) return;
+
+    addInspection({
+      id: `insp-${Date.now()}`,
+      bookingId: booking.id,
+      bookingRef: booking.referenceCode,
+      vehicleId: booking.vehicleId,
+      vehicleName: booking.vehicleName,
+      type: 'POST_RENTAL',
+      inspectorName: 'Rohan Verma',
+      odometerKm: finalOdo,
+      fuelLevelPercent: finalFuel,
+      exteriorCondition: damageCharge > 0 ? 'DAMAGED' : 'EXCELLENT',
+      interiorCondition: 'CLEAN',
+      tyresCondition: 'GOOD',
+      existingDamages: [],
+      newDamagesReported: newDamage ? [newDamage] : [],
+      estimatedDamageCharge: damageCharge,
+      customerSignatureName: booking.customerName,
+      checklistPassed: true,
+      photoLabels: ['Post_Front.jpg', 'Post_Rear.jpg'],
+      createdAt: new Date().toISOString(),
+      notes: `Post-rental inspection completed. Late fee ₹${lateFee}, Damage ₹${damageCharge}.`,
+    });
+
+    if (lateFee > 0 || damageCharge > 0) {
+      addPayment({
+        id: `pay-${Date.now()}`,
+        invoiceNumber: `INV-ADD-${Math.floor(1000 + Math.random() * 8999)}`,
+        bookingId: booking.id,
+        bookingRef: booking.referenceCode,
+        customerId: booking.customerId,
+        customerName: booking.customerName,
+        ownerId: booking.ownerId,
+        type: damageCharge > 0 ? 'DAMAGE_CHARGE' : 'LATE_FEE',
+        method: 'UPI',
+        amount: lateFee + damageCharge,
+        taxAmount: 0,
+        commissionAmount: 0,
+        status: 'SUCCESS',
+        createdAt: new Date().toISOString(),
+        referenceId: `SIM-RET-${Date.now()}`,
+        notes: 'Final return settlement recorded by Operations',
+      });
+    }
+
+    const res = transitionBookingStatus(booking.id, 'COMPLETED', 'Rohan Verma (Ops)', 'Post-rental return inspection completed');
+    if (res.ok) {
+      toast.success(`Return completed for ${booking.referenceCode}. Sent to Finance settlement.`);
+      setNewDamage('');
+      setDamageCharge(0);
+    } else {
+      toast.error(res.error);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Vehicle Return & Post-Rental Inspection" subtitle="Record final odometer, fuel, damage assessment, and late fee calculation." />
+      {!booking ? (
+        <Card><p className="text-sm text-slate-500">No active rentals awaiting return.</p></Card>
+      ) : (
+        <form onSubmit={handleReturn} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Card className="lg:col-span-7 space-y-4">
+            <select
+              value={booking.id}
+              onChange={(e) => setSelectedId(e.target.value)}
+              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            >
+              {activeRentals.map((b) => (
+                <option key={b.id} value={b.id}>{b.referenceCode} — {b.vehicleName} ({b.customerName})</option>
+              ))}
+            </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input label="Final Odometer (km)" type="number" value={finalOdo} onChange={(e) => setFinalOdo(Number(e.target.value))} />
+              <Input label="Final Fuel Level (%)" type="number" value={finalFuel} onChange={(e) => setFinalFuel(Number(e.target.value))} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Actual Return Time</label>
+                <input
+                  type="datetime-local"
+                  value={actualReturnIso}
+                  onChange={(e) => setActualReturnIso(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+                />
+              </div>
+              <Input label="Damage Charge (INR)" type="number" value={damageCharge} onChange={(e) => setDamageCharge(Number(e.target.value))} />
+            </div>
+            <Input label="New Damage Report (if any)" value={newDamage} onChange={(e) => setNewDamage(e.target.value)} placeholder="Clean return / no new damage" />
+            <FileUploadPreview label="Post-Rental Inspection Photo Preview" />
+            <Button type="submit" size="lg" variant="success" className="w-full">
+              Confirm Return Completion (COMPLETED)
+            </Button>
+          </Card>
+
+          <Card className="lg:col-span-5 space-y-3 text-sm">
+            <h3 className="font-bold text-base">Additional Charge Summary</h3>
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between"><span>Scheduled Return</span><span>{formatDateTime(booking.returnDate)}</span></div>
+              <div className="flex justify-between"><span>Late Return Fee (1hr grace)</span><span className="font-bold text-[#DC2626]">{formatINR(lateFee)}</span></div>
+              <div className="flex justify-between"><span>New Damage Assessment</span><span className="font-bold">{formatINR(damageCharge)}</span></div>
+              <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-800 font-bold text-base">
+                <span>Total Additional Due</span>
+                <span className="text-[#2563EB]">{formatINR(lateFee + damageCharge)}</span>
+              </div>
+            </div>
+          </Card>
+        </form>
+      )}
+    </div>
+  );
+};
+
+export const OperationsVerificationPage: React.FC = () => {
+  const { bookings, customers } = useMockRepository();
+  const [query, setQuery] = useState('');
+  const foundBooking = bookings.find((b) => b.referenceCode.toLowerCase() === query.trim().toLowerCase());
+  const customer = customers.find((c) => c.id === foundBooking?.customerId);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Booking Reference & KYC Lookup" subtitle="Instant desk verification for customer driving licence and handover OTP." />
+      <Card className="max-w-2xl space-y-4">
+        <div className="flex gap-2">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Enter Booking Reference (e.g. DS-2026-1041)"
+            leftAddon={<Search className="h-4 w-4" />}
+          />
+        </div>
+        {foundBooking ? (
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="font-bold">{foundBooking.referenceCode}</span>
+              <StatusBadge status={foundBooking.status} />
+            </div>
+            <p>Customer: <strong>{foundBooking.customerName}</strong> • DL: {customer?.drivingLicenceNumber || 'Verified'}</p>
+            <p className="flex items-center gap-1.5 text-xs text-[#16A34A]">
+              <BadgeCheck className="h-4 w-4" /> KYC Status: {customer?.verificationStatus || 'VERIFIED'} • Handover OTP: <strong className="font-mono">{foundBooking.otpCode}</strong>
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">Enter a valid booking reference like <code>DS-2026-1041</code> to inspect KYC & OTP.</p>
+        )}
+      </Card>
+    </div>
+  );
+};
+
+export const OperationsHistoryPage: React.FC = () => {
+  const inspections = useMockRepository((s) => s.inspections);
+  const columns: ColumnDef<InspectionRecord>[] = [
+    { key: 'ref', header: 'Booking Ref', render: (i) => <span className="font-mono text-xs font-bold text-[#2563EB]">{i.bookingRef}</span> },
+    { key: 'veh', header: 'Vehicle', render: (i) => <span className="font-semibold">{i.vehicleName}</span> },
+    { key: 'type', header: 'Type', render: (i) => <StatusBadge status={i.type} /> },
+    { key: 'odo', header: 'Odometer / Fuel', render: (i) => <span className="text-xs">{i.odometerKm.toLocaleString('en-IN')} km • {i.fuelLevelPercent}%</span> },
+    { key: 'cond', header: 'Condition', render: (i) => <StatusBadge status={i.exteriorCondition} /> },
+    { key: 'insp', header: 'Inspector', render: (i) => <span className="text-xs">{i.inspectorName}</span> },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Handover & Inspection History" subtitle="Complete pre-rental and post-rental inspection log." />
+      <DataTable data={inspections} columns={columns} keyExtractor={(i) => i.id} searchKeys={(i) => `${i.bookingRef} ${i.vehicleName} ${i.inspectorName}`} />
+    </div>
+  );
+};

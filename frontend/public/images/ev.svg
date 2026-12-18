@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#064E3B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="ev" x1="150" y1="180" x2="650" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" rx="24" fill="url(#bg)"/>
+  <ellipse cx="400" cy="342" rx="270" ry="22" fill="#020617" opacity="0.65"/>
+  <path d="M155 286 C165 246 210 220 265 212 L345 162 C405 150 490 156 545 182 L610 218 C652 228 666 254 666 286 Z" fill="url(#ev)"/>
+  <path d="M280 212 L352 170 C402 160 478 164 530 186 L582 212 Z" fill="#0F172A" opacity="0.88"/>
+  <path d="M405 228 L392 252 H408 L396 274 L424 244 H406 Z" fill="#FEF08A"/>
+  <circle cx="255" cy="298" r="46" fill="#0F172A" stroke="#A7F3D0" stroke-width="6"/>
+  <circle cx="255" cy="298" r="22" fill="#34D399"/>
+  <circle cx="566" cy="298" r="46" fill="#0F172A" stroke="#A7F3D0" stroke-width="6"/>
+  <circle cx="566" cy="298" r="22" fill="#34D399"/>
+  <text x="40" y="54" fill="#6EE7B7" font-family="Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="2">DRIVESPHERE ELECTRIC</text>
+</svg>

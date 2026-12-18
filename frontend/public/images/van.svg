@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" rx="24" fill="url(#bg)"/>
+  <ellipse cx="400" cy="350" rx="290" ry="22" fill="#020617" opacity="0.7"/>
+  <path d="M140 296 L150 155 C154 138 170 130 192 130 L545 130 C575 130 595 148 615 182 L658 232 L662 296 Z" fill="#E2E8F0"/>
+  <rect x="175" y="155" width="110" height="65" rx="8" fill="#0F172A"/>
+  <rect x="305" y="155" width="110" height="65" rx="8" fill="#0F172A"/>
+  <path d="M435 155 H545 L588 220 H435 Z" fill="#0F172A"/>
+  <circle cx="245" cy="306" r="46" fill="#0F172A" stroke="#CBD5E1" stroke-width="6"/>
+  <circle cx="570" cy="306" r="46" fill="#0F172A" stroke="#CBD5E1" stroke-width="6"/>
+  <text x="40" y="54" fill="#CBD5E1" font-family="Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="2">DRIVESPHERE MPV / VAN</text>
+</svg>

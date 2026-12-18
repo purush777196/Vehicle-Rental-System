@@ -1,0 +1,542 @@
+import React, { useState } from 'react';
+import {
+  Archive,
+  CarFront,
+  CheckCircle,
+  ClipboardList,
+  IndianRupee,
+  Plus,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useMockRepository } from '../../mocks/mockRepository';
+import { useAppStore } from '../../store/appStore';
+import type { Booking, Vehicle, VehicleCategory } from '../../types/domain';
+import { PageHeader } from '../../components/common/PageHeader';
+import { StatCard } from '../../components/ui/StatCard';
+import { Card } from '../../components/ui/Card';
+import { ChartCard } from '../../components/charts/ChartCard';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { Button } from '../../components/ui/Button';
+import { Modal } from '../../components/ui/Modal';
+import { Input } from '../../components/ui/Input';
+import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
+import { FileUploadPreview } from '../../components/common/FileUploadPreview';
+import { getVehicleGalleryImages } from '../../utils/vehicleImages';
+import { formatDate, formatINR } from '../../utils/formatters';
+import { toast } from 'sonner';
+
+const OWNER_CHART_DATA = [
+  { month: 'Jul', earnings: 64000 },
+  { month: 'Aug', earnings: 72000 },
+  { month: 'Sep', earnings: 69000 },
+  { month: 'Oct', earnings: 88000 },
+  { month: 'Nov', earnings: 94000 },
+  { month: 'Dec', earnings: 108500 },
+];
+
+export const OwnerOverviewPage: React.FC = () => {
+  const { vehicles, bookings, owners, transitionBookingStatus } = useMockRepository();
+  const owner = owners[0];
+  const myVehicles = vehicles.filter((v) => v.ownerId === owner.id && !v.archived);
+  const myBookings = bookings.filter((b) => b.ownerId === owner.id);
+  const pendingRequests = myBookings.filter((b) => b.status === 'PENDING');
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={`Owner Studio — ${owner.businessName}`}
+        subtitle={`Partner: ${owner.name} • Acceptance Rate: ${owner.acceptanceRate}%`}
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
+        <StatCard title="Listed" value={myVehicles.length} icon={<CarFront className="h-5 w-5" />} />
+        <StatCard title="Active" value={myVehicles.filter((v) => v.approvalStatus === 'APPROVED').length} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
+        <StatCard title="Pending Approval" value={myVehicles.filter((v) => v.approvalStatus === 'PENDING').length} accentColor="amber" icon={<ClipboardList className="h-5 w-5" />} />
+        <StatCard title="Available" value={myVehicles.filter((v) => v.status === 'AVAILABLE').length} accentColor="blue" icon={<CarFront className="h-5 w-5" />} />
+        <StatCard title="Rented" value={myVehicles.filter((v) => v.status === 'RENTED').length} accentColor="slate" icon={<CarFront className="h-5 w-5" />} />
+        <StatCard title="Monthly Earnings" value={formatINR(108500, true)} accentColor="green" icon={<IndianRupee className="h-5 w-5" />} />
+        <StatCard title="Pending Payout" value={formatINR(owner.pendingPayout)} accentColor="amber" icon={<Wallet className="h-5 w-5" />} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7">
+          <ChartCard title="Monthly Vehicle Earnings (INR)" subtitle="Net owner share after platform commission">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={OWNER_CHART_DATA}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#33415533" />
+                <XAxis dataKey="month" fontSize={12} />
+                <YAxis fontSize={12} tickFormatter={(v) => `₹${v / 1000}k`} />
+                <Tooltip formatter={(val: number) => formatINR(val)} />
+                <Bar dataKey="earnings" fill="#2563EB" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+        </div>
+
+        <Card className="lg:col-span-5 space-y-4">
+          <h2 className="text-base font-bold">Incoming Booking Requests ({pendingRequests.length})</h2>
+          <div className="space-y-3">
+            {pendingRequests.slice(0, 4).map((b) => (
+              <div key={b.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex justify-between text-sm font-bold">
+                  <span>{b.vehicleName}</span>
+                  <span className="text-[#2563EB]">{formatINR(b.totalAmount)}</span>
+                </div>
+                <p className="text-xs text-slate-500">
+                  {b.customerName} • {formatDate(b.pickupDate)} → {formatDate(b.returnDate)}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="success"
+                    onClick={() => {
+                      transitionBookingStatus(b.id, 'CONFIRMED', owner.name, 'Confirmed by vehicle owner');
+                      toast.success(`Accepted ${b.referenceCode}`);
+                    }}
+                  >
+                    Accept
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      transitionBookingStatus(b.id, 'REJECTED', owner.name, 'Declined by vehicle owner');
+                      toast.info(`Declined ${b.referenceCode}`);
+                    }}
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
+            {pendingRequests.length === 0 && <p className="text-xs text-slate-500">All requests processed.</p>}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+export const OwnerVehiclesPage: React.FC = () => {
+  const { vehicles, owners, branches, addVehicle, archiveVehicle, updateVehicle } = useMockRepository();
+  const owner = owners[0];
+  const myVehicles = vehicles.filter((v) => v.ownerId === owner.id);
+  const [addOpen, setAddOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<VehicleCategory>('SUV');
+  const [regNo, setRegNo] = useState('');
+  const [dailyRate, setDailyRate] = useState(3200);
+  const [branchId, setBranchId] = useState(branches[0].id);
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const branch = branches.find((b) => b.id === branchId) || branches[0];
+    const newVeh: Vehicle = {
+      id: `veh-${Date.now()}`,
+      name,
+      brand: name.split(' ')[0] || 'Custom',
+      model: name.split(' ').slice(1).join(' ') || 'Edition',
+      year: 2026,
+      category,
+      fuelType: category === 'ELECTRIC' ? 'ELECTRIC' : 'PETROL',
+      transmission: 'AUTOMATIC',
+      seatingCapacity: category === 'BIKE' || category === 'SCOOTER' ? 2 : 5,
+      registrationNumber: regNo || 'KA-01-DS-9910',
+      chassisNumber: `DSNEW${Date.now()}`,
+      color: 'Royal Blue',
+      mileageKmpl: 18,
+      odometerKm: 1200,
+      fuelLevelPercent: 95,
+      branchId: branch.id,
+      city: branch.city,
+      locationName: `${branch.name}, ${branch.city}`,
+      ownerId: owner.id,
+      ownerName: owner.name,
+      status: 'PENDING_APPROVAL',
+      approvalStatus: 'PENDING',
+      rating: 5,
+      reviewCount: 0,
+      totalTrips: 0,
+      images: getVehicleGalleryImages(category, name),
+      features: ['GPS Tracked', 'FASTag', 'Verified RC'],
+      pricing: {
+        hourlyRate: Math.round(dailyRate / 8),
+        dailyRate,
+        weeklyRate: dailyRate * 6,
+        monthlyRate: dailyRate * 22,
+        weekendMultiplier: 1.15,
+        seasonalMultiplier: 1.1,
+        securityDeposit: 5000,
+        discountPercent: 0,
+        minRentalHours: 4,
+        maxRentalDays: 45,
+      },
+      insuranceProvider: 'HDFC ERGO',
+      insurancePolicyNumber: `POL-${Date.now()}`,
+      insuranceExpiry: '2027-12-31',
+      registrationExpiry: '2036-12-31',
+      lastServiceDate: '2026-12-01',
+      nextServiceDueKm: 10000,
+      blockedDates: [],
+      healthScore: 98,
+      description: `Owner-listed ${name} stationed at ${branch.name}.`,
+    };
+    addVehicle(newVeh);
+    setAddOpen(false);
+    setName('');
+    setRegNo('');
+    toast.success('Vehicle added and submitted for Admin approval!');
+  };
+
+  const columns: ColumnDef<Vehicle>[] = [
+    {
+      key: 'name',
+      header: 'Vehicle',
+      render: (v) => (
+        <div className="flex items-center gap-3">
+          <img src={v.images[0]} alt={v.name} className="h-10 w-16 object-cover rounded-lg" />
+          <div>
+            <p className="font-bold">{v.name}</p>
+            <p className="text-xs text-slate-500 font-mono">{v.registrationNumber}</p>
+          </div>
+        </div>
+      ),
+    },
+    { key: 'cat', header: 'Category', render: (v) => <span className="text-xs font-semibold">{v.category}</span> },
+    { key: 'rate', header: 'Daily Rate', render: (v) => <span className="font-bold">{formatINR(v.pricing.dailyRate)}</span> },
+    { key: 'approval', header: 'Approval', render: (v) => <StatusBadge status={v.approvalStatus} /> },
+    { key: 'status', header: 'Status', render: (v) => <StatusBadge status={v.status} /> },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (v) => (
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              updateVehicle(v.id, {
+                pricing: { ...v.pricing, dailyRate: v.pricing.dailyRate + 100 },
+              });
+              toast.success(`Increased daily rate for ${v.name} by ₹100`);
+            }}
+          >
+            +₹100 Rate
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            leftIcon={<Archive className="h-3.5 w-3.5" />}
+            onClick={() => {
+              archiveVehicle(v.id, !v.archived);
+              toast.info(v.archived ? 'Vehicle restored' : 'Vehicle archived');
+            }}
+          >
+            {v.archived ? 'Restore' : 'Archive'}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="My Fleet Listings"
+        subtitle="Add new vehicles, upload RC/insurance previews, and track approval status."
+        actions={
+          <Button size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+            Add Vehicle
+          </Button>
+        }
+      />
+
+      <DataTable
+        data={myVehicles}
+        columns={columns}
+        keyExtractor={(v) => v.id}
+        searchKeys={(v) => `${v.name} ${v.registrationNumber} ${v.category}`}
+      />
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add New Vehicle Listing">
+        <form onSubmit={handleAdd} className="space-y-4">
+          <Input label="Vehicle Name & Model" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Hyundai Creta SX(O)" />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Category</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as VehicleCategory)}
+                className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+              >
+                <option value="CAR">Car</option>
+                <option value="SUV">SUV</option>
+                <option value="ELECTRIC">Electric</option>
+                <option value="LUXURY">Luxury</option>
+                <option value="BIKE">Bike</option>
+                <option value="SCOOTER">Scooter</option>
+                <option value="VAN">Van</option>
+                <option value="COMMERCIAL">Commercial</option>
+              </select>
+            </div>
+            <Input label="Registration No." required value={regNo} onChange={(e) => setRegNo(e.target.value)} placeholder="KA-01-DS-9901" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Daily Rate (INR)" type="number" required value={dailyRate} onChange={(e) => setDailyRate(Number(e.target.value))} />
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Home Branch</label>
+              <select
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.city} — {b.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <FileUploadPreview label="RC & Insurance Document Preview" />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
+            <Button type="submit">Submit Vehicle</Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+export const OwnerPricingPage: React.FC = () => {
+  const { vehicles, owners, updateVehicle } = useMockRepository();
+  const owner = owners[0];
+  const myVehicles = vehicles.filter((v) => v.ownerId === owner.id);
+  const [selectedId, setSelectedId] = useState(myVehicles[0]?.id || '');
+  const vehicle = myVehicles.find((v) => v.id === selectedId) || myVehicles[0];
+  const [blockDate, setBlockDate] = useState('2026-12-28');
+
+  if (!vehicle) return null;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Pricing & Availability Calendar" subtitle="Configure hourly, daily, weekly, monthly, weekend, seasonal rates and blocked dates." />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <Card className="lg:col-span-7 space-y-4">
+          <div>
+            <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Select Vehicle</label>
+            <select
+              value={vehicle.id}
+              onChange={(e) => setSelectedId(e.target.value)}
+              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            >
+              {myVehicles.map((v) => (
+                <option key={v.id} value={v.id}>{v.name} ({v.registrationNumber})</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <Input
+              label="Hourly (₹)"
+              type="number"
+              value={vehicle.pricing.hourlyRate}
+              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, hourlyRate: Number(e.target.value) } })}
+            />
+            <Input
+              label="Daily (₹)"
+              type="number"
+              value={vehicle.pricing.dailyRate}
+              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, dailyRate: Number(e.target.value) } })}
+            />
+            <Input
+              label="Weekly (₹)"
+              type="number"
+              value={vehicle.pricing.weeklyRate}
+              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, weeklyRate: Number(e.target.value) } })}
+            />
+            <Input
+              label="Monthly (₹)"
+              type="number"
+              value={vehicle.pricing.monthlyRate}
+              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, monthlyRate: Number(e.target.value) } })}
+            />
+            <Input
+              label="Security Deposit (₹)"
+              type="number"
+              value={vehicle.pricing.securityDeposit}
+              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, securityDeposit: Number(e.target.value) } })}
+            />
+            <Input
+              label="Discount (%)"
+              type="number"
+              value={vehicle.pricing.discountPercent}
+              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, discountPercent: Number(e.target.value) } })}
+            />
+          </div>
+          <Button size="sm" onClick={() => toast.success(`Saved pricing rules for ${vehicle.name}`)}>
+            Save Pricing Rules
+          </Button>
+        </Card>
+
+        <Card className="lg:col-span-5 space-y-4">
+          <h2 className="text-base font-bold">Block Unavailable Dates</h2>
+          <div className="flex gap-2">
+            <input
+              type="date"
+              value={blockDate}
+              onChange={(e) => setBlockDate(e.target.value)}
+              className="flex-1 h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            />
+            <Button
+              size="sm"
+              onClick={() => {
+                if (!vehicle.blockedDates.includes(blockDate)) {
+                  updateVehicle(vehicle.id, { blockedDates: [...vehicle.blockedDates, blockDate] });
+                  toast.success(`Blocked ${blockDate}`);
+                }
+              }}
+            >
+              Block
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {vehicle.blockedDates.map((d) => (
+              <span key={d} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-mono">
+                {d}
+                <button
+                  type="button"
+                  onClick={() => updateVehicle(vehicle.id, { blockedDates: vehicle.blockedDates.filter((x) => x !== d) })}
+                  className="text-[#DC2626]"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+export const OwnerBookingsPage: React.FC = () => {
+  const { bookings, owners, transitionBookingStatus } = useMockRepository();
+  const currentUser = useAppStore((s) => s.currentUser);
+  const owner = owners[0];
+  const myBookings = bookings.filter((b) => b.ownerId === owner.id);
+
+  const columns: ColumnDef<Booking>[] = [
+    { key: 'ref', header: 'Ref', render: (b) => <span className="font-mono text-xs font-bold text-[#2563EB]">{b.referenceCode}</span> },
+    { key: 'veh', header: 'Vehicle', render: (b) => <span className="font-semibold">{b.vehicleName}</span> },
+    { key: 'cust', header: 'Customer', render: (b) => <span>{b.customerName}</span> },
+    { key: 'dates', header: 'Dates', render: (b) => <span className="text-xs">{formatDate(b.pickupDate)} → {formatDate(b.returnDate)}</span> },
+    { key: 'amt', header: 'Total', render: (b) => <span className="font-bold">{formatINR(b.totalAmount)}</span> },
+    { key: 'status', header: 'Status', render: (b) => <StatusBadge status={b.status} /> },
+    {
+      key: 'act',
+      header: 'Actions',
+      render: (b) =>
+        b.status === 'PENDING' ? (
+          <div className="flex gap-1.5">
+            <Button size="sm" variant="success" onClick={() => transitionBookingStatus(b.id, 'CONFIRMED', currentUser?.name || owner.name, 'Approved by owner')}>
+              Accept
+            </Button>
+            <Button size="sm" variant="danger" onClick={() => transitionBookingStatus(b.id, 'REJECTED', currentUser?.name || owner.name, 'Rejected by owner')}>
+              Reject
+            </Button>
+          </div>
+        ) : (
+          <span className="text-xs text-slate-400">—</span>
+        ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Booking Requests & Active Monitoring" subtitle="Review incoming reservations and monitor ongoing rentals." />
+      <DataTable data={myBookings} columns={columns} keyExtractor={(b) => b.id} searchKeys={(b) => `${b.referenceCode} ${b.vehicleName} ${b.customerName}`} />
+    </div>
+  );
+};
+
+export const OwnerEarningsPage: React.FC = () => {
+  const { payments, owners } = useMockRepository();
+  const owner = owners[0];
+  const payouts = payments.filter((p) => p.ownerId === owner.id);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Earnings & Payout History" subtitle={`Commission Rate: ${owner.commissionRatePercent}% • Bank: ${owner.bankAccountMasked}`} />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <StatCard title="Lifetime Earnings" value={formatINR(owner.totalEarnings, true)} accentColor="green" icon={<IndianRupee className="h-5 w-5" />} />
+        <StatCard title="Pending Payout" value={formatINR(owner.pendingPayout)} accentColor="amber" icon={<Wallet className="h-5 w-5" />} />
+        <StatCard title="Fleet Utilization" value="78%" accentColor="blue" icon={<CarFront className="h-5 w-5" />} />
+      </div>
+      <Card className="divide-y divide-slate-100 dark:divide-slate-800">
+        {payouts.map((p) => (
+          <div key={p.id} className="py-3 flex items-center justify-between text-sm">
+            <div>
+              <p className="font-bold">{p.invoiceNumber} — {p.type.replace(/_/g, ' ')}</p>
+              <p className="text-xs text-slate-500">Booking {p.bookingRef} • {formatDate(p.createdAt)}</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="font-bold tabular-nums">{formatINR(p.amount)}</span>
+              <StatusBadge status={p.status} />
+            </div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+};
+
+export const OwnerProfilePage: React.FC = () => {
+  const { owners, reviews, replyToReview, updateOwner } = useMockRepository();
+  const owner = owners[0];
+  const [bizName, setBizName] = useState(owner.businessName);
+  const [gst, setGst] = useState(owner.gstNumber);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Owner Business Profile & Customer Reviews" subtitle="Manage business KYC details and respond to renter reviews." />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <Card className="lg:col-span-5 space-y-4">
+          <div className="flex justify-between items-center">
+            <h2 className="text-base font-bold">Business Verification</h2>
+            <StatusBadge status={owner.verificationStatus} />
+          </div>
+          <Input label="Business Name" value={bizName} onChange={(e) => setBizName(e.target.value)} />
+          <Input label="GSTIN" value={gst} onChange={(e) => setGst(e.target.value)} />
+          <Input label="Settlement Bank" value={owner.bankAccountMasked} readOnly />
+          <Button onClick={() => { updateOwner(owner.id, { businessName: bizName, gstNumber: gst }); toast.success('Owner details saved'); }}>
+            Update Business Profile
+          </Button>
+        </Card>
+
+        <Card className="lg:col-span-7 space-y-4">
+          <h2 className="text-base font-bold">Recent Customer Reviews</h2>
+          <div className="space-y-3">
+            {reviews.slice(0, 5).map((r) => (
+              <div key={r.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                <div className="flex justify-between font-bold">
+                  <span>{r.vehicleName} • {r.customerName}</span>
+                  <span>{r.rating}★</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300">{r.comment}</p>
+                {r.ownerReply ? (
+                  <p className="text-[#2563EB] font-medium">Owner Reply: {r.ownerReply}</p>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => { replyToReview(r.id, 'Thank you for riding with our fleet!'); toast.success('Reply posted'); }}>
+                    Post Thank-You Reply
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};

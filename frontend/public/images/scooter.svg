@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#155E75"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" rx="24" fill="url(#bg)"/>
+  <ellipse cx="400" cy="348" rx="220" ry="18" fill="#020617" opacity="0.65"/>
+  <circle cx="255" cy="300" r="46" fill="none" stroke="#E2E8F0" stroke-width="12"/>
+  <circle cx="255" cy="300" r="18" fill="#38BDF8"/>
+  <circle cx="535" cy="300" r="46" fill="none" stroke="#E2E8F0" stroke-width="12"/>
+  <circle cx="535" cy="300" r="18" fill="#38BDF8"/>
+  <path d="M235 280 C240 235 290 220 355 225 L435 258 L485 168 L525 168 L545 270 L465 292 L255 292 Z" fill="#0EA5E9"/>
+  <rect x="275" y="210" width="115" height="18" rx="9" fill="#0F172A"/>
+  <text x="40" y="54" fill="#7DD3FC" font-family="Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="2">DRIVESPHERE SCOOTER</text>
+</svg>

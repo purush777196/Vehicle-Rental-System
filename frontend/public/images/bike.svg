@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#7C2D12"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" rx="24" fill="url(#bg)"/>
+  <ellipse cx="400" cy="348" rx="240" ry="20" fill="#020617" opacity="0.7"/>
+  <circle cx="245" cy="288" r="64" fill="none" stroke="#E2E8F0" stroke-width="14"/>
+  <circle cx="245" cy="288" r="26" fill="#475569"/>
+  <circle cx="555" cy="288" r="64" fill="none" stroke="#E2E8F0" stroke-width="14"/>
+  <circle cx="555" cy="288" r="26" fill="#475569"/>
+  <path d="M245 288 L355 215 L455 215 L555 288" stroke="#F59E0B" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M320 205 C355 182 425 180 465 205 L505 162 L540 162" stroke="#F8FAFC" stroke-width="14" stroke-linecap="round"/>
+  <path d="M270 218 L345 218 L370 250 L295 250 Z" fill="#EF4444"/>
+  <text x="40" y="54" fill="#FDBA74" font-family="Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="2">DRIVESPHERE MOTORCYCLE</text>
+</svg>

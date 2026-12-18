@@ -1,0 +1,249 @@
+import React, { useState } from 'react';
+import { Activity, AlertTriangle, CalendarRange, CheckCircle2, PackageCheck, Plus, Wrench } from 'lucide-react';
+import { useMockRepository } from '../../mocks/mockRepository';
+import type { MaintenancePriority, MaintenanceRecord } from '../../types/domain';
+import { PageHeader } from '../../components/common/PageHeader';
+import { StatCard } from '../../components/ui/StatCard';
+import { Card } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { ProgressBar } from '../../components/ui/Skeleton';
+import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
+import { Modal } from '../../components/ui/Modal';
+import { Input } from '../../components/ui/Input';
+import { formatINR } from '../../utils/formatters';
+import { toast } from 'sonner';
+
+export const MaintenanceOverviewPage: React.FC = () => {
+  const { maintenance, vehicles } = useMockRepository();
+  const inMaint = vehicles.filter((v) => v.status === 'MAINTENANCE').length;
+  const upcoming = maintenance.filter((m) => m.status === 'SCHEDULED').length;
+  const overdue = maintenance.filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY').length;
+  const completed = maintenance.filter((m) => m.status === 'COMPLETED').length;
+  const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Maintenance Manager Hub" subtitle="Preventive service schedules, breakdown repairs, workshop load, and spare parts." />
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <StatCard title="Under Maintenance" value={inMaint} accentColor="amber" icon={<Wrench className="h-5 w-5" />} />
+        <StatCard title="Upcoming Services" value={upcoming} accentColor="blue" icon={<CalendarRange className="h-5 w-5" />} />
+        <StatCard title="Overdue / Emergency" value={overdue} accentColor="red" icon={<AlertTriangle className="h-5 w-5" />} />
+        <StatCard title="Completed Repairs" value={completed} accentColor="green" icon={<CheckCircle2 className="h-5 w-5" />} />
+        <StatCard title="Maintenance Spend" value={formatINR(totalCost, true)} accentColor="slate" icon={<Activity className="h-5 w-5" />} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card className="space-y-3">
+          <h2 className="text-base font-bold">Priority Breakdowns & Overdue Jobs</h2>
+          {maintenance
+            .filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY' || m.priority === 'CRITICAL')
+            .slice(0, 5)
+            .map((m) => (
+              <div key={m.id} className="p-3 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/40 dark:bg-red-950/20 flex justify-between items-center text-xs">
+                <div>
+                  <p className="font-bold">{m.vehicleName} ({m.registrationNumber})</p>
+                  <p className="text-slate-500">{m.type.replace(/_/g, ' ')} • Tech: {m.technicianName}</p>
+                </div>
+                <StatusBadge status={m.status} />
+              </div>
+            ))}
+        </Card>
+
+        <Card className="space-y-3">
+          <h2 className="text-base font-bold">Service Reminders (Tyre, Oil & Battery)</h2>
+          {vehicles.slice(0, 5).map((v) => (
+            <div key={v.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 flex justify-between items-center text-xs">
+              <div>
+                <p className="font-bold">{v.name}</p>
+                <p className="text-slate-500">Last Service: {v.lastServiceDate} • Next Due: {v.nextServiceDueKm.toLocaleString('en-IN')} km</p>
+              </div>
+              <span className="font-bold text-[#16A34A]">{v.healthScore}% Health</span>
+            </div>
+          ))}
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+export const MaintenanceJobsPage: React.FC = () => {
+  const { maintenance, vehicles, addMaintenance, updateMaintenance } = useMockRepository();
+  const [modalOpen, setModalOpen] = useState(false);
+  const [vehId, setVehId] = useState(vehicles[0]?.id || '');
+  const [type, setType] = useState<MaintenanceRecord['type']>('PREVENTIVE_SERVICE');
+  const [priority, setPriority] = useState<MaintenancePriority>('MEDIUM');
+  const [tech, setTech] = useState('Suresh Iyer');
+  const [workshop, setWorkshop] = useState('DriveSphere Central Garage, Bengaluru');
+  const [cost, setCost] = useState(4500);
+  const [desc, setDesc] = useState('');
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const v = vehicles.find((x) => x.id === vehId) || vehicles[0];
+    addMaintenance({
+      id: `mnt-${Date.now()}`,
+      vehicleId: v.id,
+      vehicleName: v.name,
+      registrationNumber: v.registrationNumber,
+      branchId: v.branchId,
+      type,
+      priority,
+      status: priority === 'CRITICAL' ? 'EMERGENCY' : 'SCHEDULED',
+      technicianName: tech,
+      workshopName: workshop,
+      scheduledDate: new Date().toISOString().slice(0, 10),
+      estimatedCost: cost,
+      actualCost: 0,
+      odometerAtService: v.odometerKm,
+      partsUsed: [],
+      checklistItems: [{ label: 'Full Diagnostics', done: false }],
+      description: desc || `${type.replace(/_/g, ' ')} scheduled`,
+    });
+    setModalOpen(false);
+    toast.success('Maintenance job created');
+  };
+
+  const columns: ColumnDef<MaintenanceRecord>[] = [
+    {
+      key: 'veh',
+      header: 'Vehicle',
+      render: (m) => (
+        <div>
+          <p className="font-bold">{m.vehicleName}</p>
+          <p className="text-xs font-mono text-slate-500">{m.registrationNumber}</p>
+        </div>
+      ),
+    },
+    { key: 'type', header: 'Service Type', render: (m) => <span className="text-xs font-semibold">{m.type.replace(/_/g, ' ')}</span> },
+    { key: 'tech', header: 'Technician / Workshop', render: (m) => <span className="text-xs">{m.technicianName} • {m.workshopName}</span> },
+    { key: 'prio', header: 'Priority', render: (m) => <StatusBadge status={m.priority} /> },
+    { key: 'status', header: 'Status', render: (m) => <StatusBadge status={m.status} /> },
+    { key: 'cost', header: 'Cost', render: (m) => <span className="font-bold tabular-nums">{formatINR(m.actualCost || m.estimatedCost)}</span> },
+    {
+      key: 'act',
+      header: 'Update',
+      render: (m) => (
+        <div className="flex gap-1.5">
+          {m.status !== 'IN_PROGRESS' && m.status !== 'COMPLETED' && (
+            <Button size="sm" variant="outline" onClick={() => updateMaintenance(m.id, { status: 'IN_PROGRESS' })}>
+              Start
+            </Button>
+          )}
+          {m.status !== 'COMPLETED' && (
+            <Button size="sm" variant="success" onClick={() => updateMaintenance(m.id, { status: 'COMPLETED', actualCost: m.estimatedCost, completedDate: new Date().toISOString().slice(0, 10) })}>
+              Complete
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Service & Repair Job Queue"
+        subtitle="Assign technicians, workshops, and close completed maintenance tickets."
+        actions={
+          <Button size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setModalOpen(true)}>
+            Create Maintenance Request
+          </Button>
+        }
+      />
+      <DataTable data={maintenance} columns={columns} keyExtractor={(m) => m.id} searchKeys={(m) => `${m.vehicleName} ${m.technicianName} ${m.type}`} />
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Create Maintenance / Breakdown Request">
+        <form onSubmit={handleCreate} className="space-y-4">
+          <select value={vehId} onChange={(e) => setVehId(e.target.value)} className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm">
+            {vehicles.map((v) => (
+              <option key={v.id} value={v.id}>{v.name} ({v.registrationNumber})</option>
+            ))}
+          </select>
+          <div className="grid grid-cols-2 gap-3">
+            <select value={type} onChange={(e) => setType(e.target.value as MaintenanceRecord['type'])} className="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm">
+              <option value="PREVENTIVE_SERVICE">Preventive Service</option>
+              <option value="OIL_CHANGE">Oil Change</option>
+              <option value="TYRE_REPLACEMENT">Tyre Replacement</option>
+              <option value="BATTERY_REPLACEMENT">Battery Replacement</option>
+              <option value="BREAKDOWN">Emergency Breakdown</option>
+            </select>
+            <select value={priority} onChange={(e) => setPriority(e.target.value as MaintenancePriority)} className="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm">
+              <option value="LOW">LOW</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="HIGH">HIGH</option>
+              <option value="CRITICAL">CRITICAL</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Technician" value={tech} onChange={(e) => setTech(e.target.value)} />
+            <Input label="Estimated Cost (INR)" type="number" value={cost} onChange={(e) => setCost(Number(e.target.value))} />
+          </div>
+          <Input label="Workshop" value={workshop} onChange={(e) => setWorkshop(e.target.value)} />
+          <Input label="Notes" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Describe issue or checklist scope" />
+          <Button type="submit" className="w-full">Schedule Maintenance Job</Button>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+export const MaintenancePartsPage: React.FC = () => {
+  const spareParts = useMockRepository((s) => s.spareParts);
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Spare Parts Inventory & Workshops" subtitle="Track stock levels, reorder thresholds, and supplier rates." />
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {spareParts.map((part) => (
+          <Card key={part.id} className="space-y-2">
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="font-mono text-xs text-[#2563EB]">{part.sku}</p>
+                <h3 className="font-bold text-sm mt-0.5">{part.name}</h3>
+              </div>
+              <PackageCheck className="h-4 w-4 text-slate-400" />
+            </div>
+            <p className="text-xs text-slate-500">Supplier: {part.supplier} • Unit Cost: {formatINR(part.unitCost)}</p>
+            <div className="flex justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+              <span>In Stock: <strong>{part.stockQty}</strong></span>
+              <span className={part.stockQty <= part.reorderLevel ? 'text-[#DC2626] font-bold' : 'text-[#16A34A]'}>
+                {part.stockQty <= part.reorderLevel ? 'Reorder Needed' : 'Healthy Stock'}
+              </span>
+            </div>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export const MaintenanceHealthPage: React.FC = () => {
+  const vehicles = useMockRepository((s) => s.vehicles);
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Vehicle Health Indicators & Downtime Analysis" subtitle="Monitor tyre, oil, battery health and service intervals across the fleet." />
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {vehicles.slice(0, 12).map((v) => (
+          <Card key={v.id} className="space-y-3">
+            <div className="flex justify-between items-center">
+              <div>
+                <p className="font-bold text-sm">{v.name}</p>
+                <p className="text-xs font-mono text-slate-500">{v.registrationNumber}</p>
+              </div>
+              <StatusBadge status={v.status} />
+            </div>
+            <ProgressBar
+              label="Composite Health Score"
+              value={v.healthScore}
+              color={v.healthScore >= 85 ? 'green' : v.healthScore >= 70 ? 'amber' : 'red'}
+            />
+            <p className="text-xs text-slate-500">
+              Odometer: {v.odometerKm.toLocaleString('en-IN')} km • Next Service: {v.nextServiceDueKm.toLocaleString('en-IN')} km
+            </p>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+};

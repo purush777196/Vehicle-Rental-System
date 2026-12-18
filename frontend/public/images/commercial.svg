@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#312E81"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" rx="24" fill="url(#bg)"/>
+  <ellipse cx="400" cy="350" rx="295" ry="22" fill="#020617" opacity="0.7"/>
+  <rect x="135" y="125" width="355" height="165" rx="12" fill="#3B82F6"/>
+  <path d="M500 165 H610 L658 225 V290 H500 Z" fill="#F8FAFC"/>
+  <path d="M520 182 H595 L628 225 H520 Z" fill="#0F172A"/>
+  <circle cx="240" cy="306" r="44" fill="#0F172A" stroke="#CBD5E1" stroke-width="6"/>
+  <circle cx="575" cy="306" r="44" fill="#0F172A" stroke="#CBD5E1" stroke-width="6"/>
+  <text x="175" y="218" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="24" font-weight="800">DRIVESPHERE CARGO</text>
+  <text x="40" y="54" fill="#A5B4FC" font-family="Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="2">DRIVESPHERE COMMERCIAL</text>
+</svg>

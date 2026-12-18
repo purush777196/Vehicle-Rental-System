@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="suv" x1="150" y1="150" x2="660" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" rx="24" fill="url(#bg)"/>
+  <ellipse cx="400" cy="350" rx="280" ry="24" fill="#020617" opacity="0.7"/>
+  <path d="M150 290 L165 215 L245 200 L300 140 L565 140 L615 205 L665 225 L670 290 Z" fill="url(#suv)"/>
+  <path d="M312 156 L548 156 L590 202 L270 202 Z" fill="#0F172A" opacity="0.88"/>
+  <rect x="620" y="232" width="42" height="16" rx="6" fill="#FEF3C7"/>
+  <rect x="154" y="234" width="22" height="16" rx="4" fill="#DC2626"/>
+  <circle cx="252" cy="302" r="52" fill="#0F172A" stroke="#E2E8F0" stroke-width="7"/>
+  <circle cx="252" cy="302" r="24" fill="#64748B"/>
+  <circle cx="566" cy="302" r="52" fill="#0F172A" stroke="#E2E8F0" stroke-width="7"/>
+  <circle cx="566" cy="302" r="24" fill="#64748B"/>
+  <text x="40" y="54" fill="#FDE68A" font-family="Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="2">DRIVESPHERE SUV</text>
+</svg>

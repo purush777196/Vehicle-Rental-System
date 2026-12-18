@@ -1,0 +1,201 @@
+import type { BookingAddon, InsurancePlan, Vehicle } from '../types/domain';
+import { differenceInHours, differenceInCalendarDays, isWeekend, parseISO, isValid } from 'date-fns';
+
+export const BOOKING_ADDONS: BookingAddon[] = [
+  {
+    id: 'gps',
+    name: 'Offline GPS & Dashcam',
+    dailyPrice: 250,
+    description: 'Dual-channel HD dashcam with offline India highway maps.',
+  },
+  {
+    id: 'child-seat',
+    name: 'ISOFIX Child Safety Seat',
+    dailyPrice: 300,
+    description: 'Certified rear/forward-facing child seat for toddlers.',
+  },
+  {
+    id: 'helmet-kit',
+    name: 'ISI Riding Gear / Extra Helmet',
+    dailyPrice: 150,
+    description: 'Sanitized full-face helmet and reflective riding vest.',
+  },
+  {
+    id: 'fastag-unlimited',
+    name: 'FASTag Highway Pass',
+    dailyPrice: 400,
+    description: 'Pre-loaded toll pass covering up to ₹500 daily highway tolls.',
+  },
+  {
+    id: 'chiller-box',
+    name: '12V Travel Cooler Box',
+    dailyPrice: 200,
+    description: 'Portable electric cooler ideal for road trips and hill drives.',
+  },
+];
+
+export const INSURANCE_PLANS: InsurancePlan[] = [
+  {
+    id: 'BASIC',
+    name: 'Basic Third-Party Cover',
+    dailyPrice: 0,
+    coverageLimit: 'Statutory Third-Party',
+    deductible: 15000,
+    description: 'Included standard cover with ₹15,000 damage deductible.',
+  },
+  {
+    id: 'STANDARD',
+    name: 'Standard Shield',
+    dailyPrice: 350,
+    coverageLimit: 'Up to ₹5,00,000',
+    deductible: 5000,
+    description: 'Covers collision & roadside towing with ₹5,000 deductible.',
+  },
+  {
+    id: 'ZERO_DEP',
+    name: 'Zero-Depreciation Assure',
+    dailyPrice: 750,
+    coverageLimit: 'Up to ₹15,00,000',
+    deductible: 0,
+    description: 'Zero out-of-pocket damage deductible + priority replacement vehicle.',
+  },
+];
+
+export interface PriceCalculationInput {
+  vehicle: Vehicle;
+  pickupDate: string;
+  returnDate: string;
+  durationType: 'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
+  selectedAddonIds: string[];
+  insurancePlan: 'BASIC' | 'STANDARD' | 'ZERO_DEP';
+  couponDiscountPercent?: number;
+  couponFlatDiscount?: number;
+}
+
+export interface PriceCalculationResult {
+  validDates: boolean;
+  errorMessage?: string;
+  durationUnits: number;
+  billableDays: number;
+  baseAmount: number;
+  weekendSurcharge: number;
+  addonsAmount: number;
+  insuranceAmount: number;
+  discountAmount: number;
+  taxAmount: number;
+  securityDeposit: number;
+  totalPayable: number;
+}
+
+export function validateBookingDates(pickupDate: string, returnDate: string): { valid: boolean; error?: string } {
+  if (!pickupDate || !returnDate) {
+    return { valid: false, error: 'Pickup and return dates are required.' };
+  }
+  const start = parseISO(pickupDate);
+  const end = parseISO(returnDate);
+  if (!isValid(start) || !isValid(end)) {
+    return { valid: false, error: 'Invalid date format provided.' };
+  }
+  const hours = differenceInHours(end, start);
+  if (hours < 2) {
+    return { valid: false, error: 'Minimum rental duration is 2 hours.' };
+  }
+  const days = differenceInCalendarDays(end, start);
+  if (days > 90) {
+    return { valid: false, error: 'Maximum single online booking duration is 90 days.' };
+  }
+  return { valid: true };
+}
+
+export function calculateBookingPrice(input: PriceCalculationInput): PriceCalculationResult {
+  const dateCheck = validateBookingDates(input.pickupDate, input.returnDate);
+  if (!dateCheck.valid) {
+    return {
+      validDates: false,
+      errorMessage: dateCheck.error,
+      durationUnits: 0,
+      billableDays: 0,
+      baseAmount: 0,
+      weekendSurcharge: 0,
+      addonsAmount: 0,
+      insuranceAmount: 0,
+      discountAmount: 0,
+      taxAmount: 0,
+      securityDeposit: input.vehicle.pricing.securityDeposit,
+      totalPayable: 0,
+    };
+  }
+
+  const start = parseISO(input.pickupDate);
+  const end = parseISO(input.returnDate);
+  const totalHours = Math.max(2, differenceInHours(end, start));
+  const rawDays = Math.max(1, Math.ceil(totalHours / 24));
+
+  let durationUnits = rawDays;
+  let baseAmount = 0;
+
+  if (input.durationType === 'HOURLY') {
+    durationUnits = totalHours;
+    baseAmount = durationUnits * input.vehicle.pricing.hourlyRate;
+  } else if (input.durationType === 'WEEKLY') {
+    durationUnits = Math.max(1, Math.ceil(rawDays / 7));
+    baseAmount = durationUnits * input.vehicle.pricing.weeklyRate;
+  } else if (input.durationType === 'MONTHLY') {
+    durationUnits = Math.max(1, Math.ceil(rawDays / 30));
+    baseAmount = durationUnits * input.vehicle.pricing.monthlyRate;
+  } else {
+    durationUnits = rawDays;
+    baseAmount = durationUnits * input.vehicle.pricing.dailyRate;
+  }
+
+  const weekendApplies = isWeekend(start) || isWeekend(end);
+  const weekendSurcharge = weekendApplies
+    ? Math.round(baseAmount * Math.max(0, input.vehicle.pricing.weekendMultiplier - 1))
+    : 0;
+
+  const addonsDaily = input.selectedAddonIds.reduce((sum, id) => {
+    const addon = BOOKING_ADDONS.find((a) => a.id === id);
+    return sum + (addon ? addon.dailyPrice : 0);
+  }, 0);
+  const addonsAmount = addonsDaily * rawDays;
+
+  const plan = INSURANCE_PLANS.find((p) => p.id === input.insurancePlan) ?? INSURANCE_PLANS[0];
+  const insuranceAmount = plan.dailyPrice * rawDays;
+
+  const subtotalBeforeDiscount = baseAmount + weekendSurcharge + addonsAmount + insuranceAmount;
+
+  const vehicleDiscount = Math.round((baseAmount * (input.vehicle.pricing.discountPercent || 0)) / 100);
+  const couponPercentDiscount = input.couponDiscountPercent
+    ? Math.round((subtotalBeforeDiscount * input.couponDiscountPercent) / 100)
+    : 0;
+  const couponFlat = input.couponFlatDiscount ?? 0;
+
+  const discountAmount = Math.min(subtotalBeforeDiscount * 0.5, vehicleDiscount + couponPercentDiscount + couponFlat);
+  const taxableAmount = Math.max(0, subtotalBeforeDiscount - discountAmount);
+  const taxAmount = Math.round(taxableAmount * 0.18); // 18% GST
+  const securityDeposit = input.vehicle.pricing.securityDeposit;
+  const totalPayable = Math.round(taxableAmount + taxAmount);
+
+  return {
+    validDates: true,
+    durationUnits,
+    billableDays: rawDays,
+    baseAmount: Math.round(baseAmount),
+    weekendSurcharge,
+    addonsAmount,
+    insuranceAmount,
+    discountAmount: Math.round(discountAmount),
+    taxAmount,
+    securityDeposit,
+    totalPayable,
+  };
+}
+
+export function calculateLateFee(expectedReturnIso: string, actualReturnIso: string, hourlyRate: number): number {
+  const expected = parseISO(expectedReturnIso);
+  const actual = parseISO(actualReturnIso);
+  if (!isValid(expected) || !isValid(actual)) return 0;
+  const lateHours = differenceInHours(actual, expected);
+  if (lateHours <= 1) return 0; // 1 hour grace window
+  return Math.round((lateHours - 1) * hourlyRate * 1.5);
+}
