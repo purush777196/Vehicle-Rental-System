@@ -6,7 +6,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 
 | Service File | Base Endpoint | Planned Operations |
 |---|---|---|
-| `authService.ts` | `/api/auth` | `POST /login`, `POST /register`, `GET /check-email`, `POST /forgot-password`, `POST /verify-otp` |
+| `authService.ts` | `/api/auth` | `POST /login`, `POST /logout`, `POST /register`, `GET /check-email`, `POST /forgot-password`, `POST /verify-otp` |
 | `userService.ts` | `/api/users`, `/api/customers` | `GET /customers/me`, `PUT /customers/me`, `GET /customers`, `PATCH /customers/{id}`, `GET /users/staff` |
 | `ownerService.ts` | `/api/owners` | `GET /owners`, `GET /owners/{id}/vehicles`, `POST /vehicles` |
 | `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (with query filters), `GET /vehicles/{id}` |
@@ -64,3 +64,15 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 ### Security Guarantees Required
 - Never persist or log plaintext passwords; store only BCrypt password hashes in PostgreSQL.
 - Assign `CUSTOMER` role server-side for customer registration regardless of any client-supplied role claim.
+
+## Pending Backend Integration: Customer Login & Authentication
+
+> **Status:** Pending — `backend/` does not yet contain the shared Spring Boot + Spring Security foundation. Frontend `authService.ts` uses mock demo authentication (`isDemoUser: true`) when `VITE_USE_MOCK_API=true` and routes to `POST /api/auth/login` and `POST /api/auth/logout` when `VITE_USE_MOCK_API=false`.
+
+### Endpoints
+- `POST /api/auth/login`: Verifies email + BCrypt password hash via Spring Security `AuthenticationManager`, issues an HttpOnly session cookie or short-lived JWT (`accessToken` held strictly in memory by `apiClient.ts`, never persisted in `localStorage`), and returns `{ user: { id, name, email, role }, accessToken? }`. Returns `401 Unauthorized` on invalid credentials.
+- `POST /api/auth/logout`: Invalidates server session / refresh token cookie and clears authentication context.
+
+### Security Guarantees Required
+- Never store plaintext passwords or sensitive JWT/refresh tokens in browser `localStorage` or `sessionStorage`.
+- On `401 Unauthorized` responses from protected endpoints, `apiClient.ts` triggers `expireSession()` so expired sessions redirect cleanly to `/login`.

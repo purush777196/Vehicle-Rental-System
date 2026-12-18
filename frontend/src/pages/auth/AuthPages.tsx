@@ -1,22 +1,23 @@
-import React, { useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { Tabs } from '../../components/ui/Tabs';
 import { DemoRoleSelector } from '../../components/common/DemoRoleSelector';
 import { BrandLogo } from '../../components/common/BrandLogo';
+import { ENV } from '../../config/env';
 import { authService } from '../../services/authService';
-import { useAppStore } from '../../store/appStore';
+import { isSessionActive, useAppStore } from '../../store/appStore';
 import { ROLE_DEFINITIONS } from '../../config/roles';
 import { toast } from 'sonner';
 
 const loginSchema = z.object({
-  email: z.string().email('Enter a valid email address'),
+  email: z.string().trim().email('Enter a valid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 
@@ -28,8 +29,18 @@ export const LoginPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
-  const registeredEmail = (location.state as { registeredEmail?: string } | null)?.registeredEmail;
+  const routeState = location.state as {
+    registeredEmail?: string;
+    sessionExpired?: boolean;
+    from?: string;
+  } | null;
+  const registeredEmail = routeState?.registeredEmail;
+  const currentUser = useAppStore((s) => s.currentUser);
+  const sessionExpiresAt = useAppStore((s) => s.sessionExpiresAt);
+  const sessionExpiredReason = useAppStore((s) => s.sessionExpiredReason);
+  const clearSessionNotice = useAppStore((s) => s.clearSessionNotice);
   const loginUser = useAppStore((s) => s.loginUser);
+  const showExpiredBanner = Boolean(routeState?.sessionExpired || sessionExpiredReason === 'EXPIRED');
 
   const {
     register,
@@ -38,10 +49,22 @@ export const LoginPage: React.FC = () => {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: registeredEmail || 'aarav.sharma@example.in',
-      password: registeredEmail ? '' : 'DemoPassword@1',
+      email: registeredEmail || '',
+      password: '',
     },
   });
+
+  useEffect(() => {
+    return () => {
+      if (sessionExpiredReason === 'EXPIRED') {
+        clearSessionNotice();
+      }
+    };
+  }, [sessionExpiredReason, clearSessionNotice]);
+
+  if (isSessionActive(currentUser, sessionExpiresAt) && currentUser) {
+    return <Navigate to={ROLE_DEFINITIONS[currentUser.role].dashboardPath} replace />;
+  }
 
   const onSubmit = async (values: LoginFormValues) => {
     setErrorMsg('');
@@ -49,10 +72,20 @@ export const LoginPage: React.FC = () => {
     try {
       const user = await authService.login({ email: values.email, password: values.password });
       loginUser(user);
-      toast.success(`Signed in as ${user.name} (${user.role})`);
-      navigate(ROLE_DEFINITIONS[user.role].dashboardPath);
+      toast.success(
+        user.isDemoUser
+          ? `Signed in (Demo Mode) as ${user.name}`
+          : `Signed in as ${user.name}`
+      );
+      const targetPath =
+        user.role === 'CUSTOMER' && routeState?.from?.startsWith('/customer')
+          ? routeState.from
+          : ROLE_DEFINITIONS[user.role].dashboardPath;
+      navigate(targetPath, { replace: true });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Login failed');
+      const message = err instanceof Error ? err.message : 'Invalid email or password.';
+      setErrorMsg(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -60,14 +93,37 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-      <Card className="lg:col-span-5 space-y-6">
+      <Card className={ENV.ENABLE_DEMO_MODE ? 'lg:col-span-5 space-y-6' : 'lg:col-span-6 lg:col-start-4 space-y-6'}>
         <div className="space-y-2">
-          <BrandLogo />
+          <div className="flex items-center justify-between gap-2">
+            <BrandLogo />
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                ENV.USE_MOCK_API
+                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+              }`}
+            >
+              {ENV.USE_MOCK_API ? 'Demo Auth Mode' : 'Live Spring Security'}
+            </span>
+          </div>
           <h1 className="text-2xl font-extrabold mt-3">Sign in to DriveSphere</h1>
           <p className="text-xs text-slate-500">
-            Simulated frontend authentication. Real JWT & Spring Security validation will be enforced by the future Java backend.
+            {ENV.USE_MOCK_API
+              ? 'Mock authentication is active (e.g. aarav.sharma@example.in with any 6+ character password). Production credential verification & JWT/HttpOnly sessions are enforced by Spring Boot.'
+              : 'Authenticate securely using your DriveSphere account credentials.'}
           </p>
         </div>
+
+        {showExpiredBanner && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2 font-medium"
+          >
+            <Clock className="h-4 w-4 shrink-0 text-[#F59E0B]" />
+            <span>Your session has expired. Please sign in again to continue.</span>
+          </div>
+        )}
 
         {registeredEmail && (
           <div
@@ -82,16 +138,27 @@ export const LoginPage: React.FC = () => {
         )}
 
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 text-xs text-[#DC2626] font-medium">
-            {errorMsg}
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-[#DC2626] flex items-center gap-2 font-medium"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <Input label="Email Address" type="email" {...register('email')} error={errors.email?.message} />
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          <Input
+            label="Email Address"
+            type="email"
+            placeholder="aarav.sharma@example.in"
+            {...register('email')}
+            error={errors.email?.message}
+          />
           <Input
             label="Password"
             type={showPass ? 'text' : 'password'}
+            placeholder="Enter your password"
             {...register('password')}
             error={errors.password?.message}
             rightAddon={
@@ -109,14 +176,16 @@ export const LoginPage: React.FC = () => {
             </Link>
           </div>
           <Button type="submit" loading={loading} className="w-full" size="lg">
-            Sign In (Simulated)
+            {ENV.USE_MOCK_API ? 'Sign In (Demo Mode)' : 'Sign In'}
           </Button>
         </form>
       </Card>
 
-      <div className="lg:col-span-7">
-        <DemoRoleSelector />
-      </div>
+      {ENV.ENABLE_DEMO_MODE && (
+        <div className="lg:col-span-7">
+          <DemoRoleSelector />
+        </div>
+      )}
     </div>
   );
 };
@@ -176,6 +245,7 @@ export const RegisterPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
+  const logout = useAppStore((s) => s.logout);
 
   const {
     register,
@@ -233,6 +303,7 @@ export const RegisterPage: React.FC = () => {
         businessName: data.businessName,
         acceptedTerms: data.acceptTerms,
       });
+      logout();
       toast.success('Registration successful! Please sign in with your new account.');
       navigate('/login', {
         replace: true,
