@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Building2,
-  Calendar,
   CheckCircle2,
   FileCheck,
   Fuel,
@@ -18,6 +17,7 @@ import { favoriteService } from '../../services/favoriteService';
 import { isApprovedActiveVehicle, vehicleService } from '../../services/vehicleService';
 import type { Vehicle } from '../../types/domain';
 import { ImageGallery } from '../../components/common/ImageGallery';
+import { VehicleAvailabilityCalendar } from '../../components/common/VehicleAvailabilityCalendar';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { RatingStars } from '../../components/ui/RatingStars';
 import { Card } from '../../components/ui/Card';
@@ -27,7 +27,6 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { VehicleCard } from '../../components/common/VehicleCard';
 import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
 import { formatDate, formatINR } from '../../utils/formatters';
-import { calculateBookingPrice } from '../../utils/bookingCalculator';
 
 export const VehicleDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -40,15 +39,11 @@ export const VehicleDetailsPage: React.FC = () => {
     compareVehicleIds,
     toggleCompare,
     recordRecentlyViewed,
-    checkVehicleAvailability,
   } = useMockRepository();
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const [pickupDate, setPickupDate] = useState('2026-12-20T09:00');
-  const [returnDate, setReturnDate] = useState('2026-12-22T09:00');
 
   const loadVehicle = useCallback(async () => {
     if (!id) {
@@ -125,17 +120,6 @@ export const VehicleDetailsPage: React.FC = () => {
   const similar = vehicles
     .filter((v) => v.category === vehicle.category && v.id !== vehicle.id && isApprovedActiveVehicle(v))
     .slice(0, 3);
-
-  const avail = checkVehicleAvailability(vehicle.id, pickupDate, returnDate);
-  const isCurrentlyBookable = vehicle.status === 'AVAILABLE' && avail.available;
-  const quote = calculateBookingPrice({
-    vehicle,
-    pickupDate,
-    returnDate,
-    durationType: 'DAILY',
-    selectedAddonIds: [],
-    insurancePlan: 'STANDARD',
-  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-10">
@@ -392,86 +376,14 @@ export const VehicleDetailsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase text-slate-500">
-                <Calendar className="h-4 w-4 text-[#2563EB]" /> Availability Check
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="details-pickup" className="text-[11px] font-semibold text-slate-500">
-                    Pickup
-                  </label>
-                  <input
-                    id="details-pickup"
-                    type="datetime-local"
-                    value={pickupDate}
-                    onChange={(e) => setPickupDate(e.target.value)}
-                    className="w-full h-9 mt-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="details-return" className="text-[11px] font-semibold text-slate-500">
-                    Return
-                  </label>
-                  <input
-                    id="details-return"
-                    type="datetime-local"
-                    value={returnDate}
-                    onChange={(e) => setReturnDate(e.target.value)}
-                    className="w-full h-9 mt-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
-                  />
-                </div>
-              </div>
-              <div
-                className={`p-2.5 rounded-xl text-xs font-semibold ${
-                  isCurrentlyBookable
-                    ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : 'bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300'
-                }`}
-              >
-                {isCurrentlyBookable
-                  ? 'Available for selected dates'
-                  : vehicle.status !== 'AVAILABLE'
-                    ? `Currently ${vehicle.status.replace(/_/g, ' ').toLowerCase()}`
-                    : `Unavailable (${avail.conflictRef})`}
-              </div>
-            </div>
-
-            {quote.validDates ? (
-              <div className="space-y-2 text-xs border-t border-slate-200 dark:border-slate-800 pt-4">
-                <div className="flex justify-between">
-                  <span>Rental ({quote.billableDays} days)</span>
-                  <span className="font-semibold tabular-nums">{formatINR(quote.baseAmount)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Standard Shield Insurance</span>
-                  <span className="font-semibold tabular-nums">{formatINR(quote.insuranceAmount)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>GST (18%)</span>
-                  <span className="font-semibold tabular-nums">{formatINR(quote.taxAmount)}</span>
-                </div>
-                <div className="flex justify-between text-base font-extrabold pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <span>Estimated Total</span>
-                  <span className="text-[#2563EB] tabular-nums">{formatINR(quote.totalPayable)}</span>
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-[#DC2626]">{quote.errorMessage}</p>
-            )}
-
-            <Button
-              size="lg"
-              className="w-full"
-              disabled={!isCurrentlyBookable || !quote.validDates}
-              onClick={() =>
+            <VehicleAvailabilityCalendar
+              vehicle={vehicle}
+              onContinueBooking={(selectedPickup, selectedReturn) =>
                 navigate(
-                  `/customer/book?vehicleId=${vehicle.id}&pickup=${encodeURIComponent(pickupDate)}&return=${encodeURIComponent(returnDate)}`
+                  `/customer/book?vehicleId=${vehicle.id}&pickup=${encodeURIComponent(selectedPickup)}&return=${encodeURIComponent(selectedReturn)}`
                 )
               }
-            >
-              Book Now
-            </Button>
+            />
           </Card>
         </div>
       </div>
