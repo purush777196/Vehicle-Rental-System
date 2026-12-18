@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Fuel, Gauge, Heart, MapPin, Scale, Users } from 'lucide-react';
 import type { Vehicle } from '../../types/domain';
 import { formatINR, cn } from '../../utils/formatters';
+import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
 import { StatusBadge } from '../ui/StatusBadge';
 import { RatingStars } from '../ui/RatingStars';
 import { Button } from '../ui/Button';
@@ -29,6 +30,13 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({
   detailPathPrefix = '/vehicles',
 }) => {
   const isList = viewMode === 'list';
+  const fallbackImage = CATEGORY_IMAGE_MAP[vehicle.category] || '/images/car.svg';
+  const primaryImage = vehicle.images?.[0] || fallbackImage;
+  const [imgSrc, setImgSrc] = useState(primaryImage);
+
+  useEffect(() => {
+    setImgSrc(primaryImage);
+  }, [primaryImage]);
 
   return (
     <div
@@ -40,9 +48,14 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({
       <div className={cn('relative bg-slate-900 overflow-hidden', isList ? 'md:w-72 shrink-0 h-48 md:h-auto' : 'h-48')}>
         <Link to={`${detailPathPrefix}/${vehicle.id}`} className="block w-full h-full">
           <img
-            src={vehicle.images[0]}
+            src={imgSrc}
             alt={vehicle.name}
             loading="lazy"
+            onError={() => {
+              if (imgSrc !== fallbackImage) {
+                setImgSrc(fallbackImage);
+              }
+            }}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
         </Link>
@@ -92,6 +105,9 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({
               >
                 {vehicle.name}
               </Link>
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {vehicle.brand} • {vehicle.model} • {vehicle.year}
+              </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
                 <MapPin className="h-3.5 w-3.5 text-[#3B82F6]" />
                 {vehicle.locationName}
@@ -126,7 +142,7 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({
           <div className="flex items-center gap-2">
             <Link to={`${detailPathPrefix}/${vehicle.id}`}>
               <Button variant="outline" size="sm">
-                Details
+                View Details
               </Button>
             </Link>
             {onBook ? (
@@ -136,7 +152,7 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({
             ) : (
               <Link to={`/customer/book?vehicleId=${vehicle.id}`}>
                 <Button size="sm" disabled={vehicle.status !== 'AVAILABLE'}>
-                  {vehicle.status === 'AVAILABLE' ? 'Book' : 'Busy'}
+                  {vehicle.status === 'AVAILABLE' ? 'Book Now' : 'Unavailable'}
                 </Button>
               </Link>
             )}

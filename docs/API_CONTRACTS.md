@@ -9,7 +9,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | `authService.ts` | `/api/auth` | `POST /login`, `POST /logout`, `POST /register`, `GET /check-email`, `POST /forgot-password`, `POST /verify-otp` |
 | `userService.ts` | `/api/users`, `/api/customers` | `GET /customers/me`, `PUT /customers/me`, `POST /customers/me/driving-licence`, `GET /customers`, `PATCH /customers/{id}`, `GET /users/staff` |
 | `ownerService.ts` | `/api/owners` | `GET /owners`, `GET /owners/{id}/vehicles`, `POST /vehicles` |
-| `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (with query filters), `GET /vehicles/{id}` |
+| `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (approved/active catalog & query filters), `GET /vehicles/{id}` |
 | `bookingService.ts` | `/api/bookings` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status` |
 | `availabilityService.ts` | `/api/availability` | `GET /availability/check?vehicleId&pickupDate&returnDate` |
 | `fleetService.ts` | `/api/fleet` | `GET /fleet/branches`, `PATCH /fleet/vehicles/{id}/status`, `POST /fleet/transfers` |
@@ -90,3 +90,11 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - Ownership & Verification Integrity:
   - Derive customer identity strictly from the authenticated Spring Security principal (`@PreAuthorize("hasRole('CUSTOMER')")`).
   - Always set `verificationStatus = PENDING` on submission; customers must never be able to approve or override their own verification status (`VERIFIED` / `REJECTED` transitions are restricted to `OPERATIONS_STAFF` / `SUPER_ADMIN`).
+
+## Pending Backend Integration: Vehicle Catalog & Browsing
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot vehicle catalog service. Frontend `vehicleService.listVehicles` queries `GET /api/vehicles` when `VITE_USE_MOCK_API=false` and falls back to `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoint
+- `GET /api/vehicles`: Returns approved and active vehicle listings (`approvalStatus=APPROVED`, `activeOnly=true`, excluding `INACTIVE`, `PENDING_APPROVAL`, and `archived` records) with optional filters (`search`, `category`, `fuelType`, `transmission`, `city`, `minPrice`, `maxPrice`, `minSeats`, `minRating`, `onlyAvailable`, `sortBy`).
+- `GET /api/vehicles/{id}`: Returns full details for a single approved, active vehicle.

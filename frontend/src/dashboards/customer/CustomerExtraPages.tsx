@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, MessageSquarePlus, Scale, Sparkles } from 'lucide-react';
+import { FileText, MessageSquarePlus, Scale } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -14,97 +14,7 @@ import type { Booking } from '../../types/domain';
 import { formatDate, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
-export const CustomerBrowsePage: React.FC = () => {
-  const { vehicles, favoriteVehicleIds, compareVehicleIds, recentlyViewedIds, toggleFavorite, toggleCompare } =
-    useMockRepository();
-  const [search, setSearch] = useState('');
-  const [cat, setCat] = useState('ALL');
-
-  const filtered = vehicles
-    .filter((v) => !v.archived)
-    .filter((v) => (cat === 'ALL' ? true : v.category === cat))
-    .filter((v) =>
-      search.trim()
-        ? v.name.toLowerCase().includes(search.toLowerCase()) || v.city.toLowerCase().includes(search.toLowerCase())
-        : true
-    );
-
-  const recent = vehicles.filter((v) => recentlyViewedIds.includes(v.id)).slice(0, 3);
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Discover Fleet"
-        subtitle="Browse, compare, and save vehicles directly from your Customer portal."
-        actions={
-          <Link to="/compare">
-            <Button variant="outline" size="sm" leftIcon={<Scale className="h-4 w-4" />}>
-              Compare ({compareVehicleIds.length})
-            </Button>
-          </Link>
-        }
-      />
-
-      <Card className="flex flex-col sm:flex-row gap-3">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search model or city..."
-          className="flex-1 h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
-        />
-        <select
-          value={cat}
-          onChange={(e) => setCat(e.target.value)}
-          className="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
-        >
-          <option value="ALL">All Categories</option>
-          <option value="CAR">Cars</option>
-          <option value="SUV">SUVs</option>
-          <option value="ELECTRIC">Electric</option>
-          <option value="LUXURY">Luxury</option>
-          <option value="BIKE">Bikes</option>
-          <option value="SCOOTER">Scooters</option>
-          <option value="VAN">Vans</option>
-          <option value="COMMERCIAL">Commercial</option>
-        </select>
-      </Card>
-
-      {recent.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Sparkles className="h-4 w-4 text-[#F59E0B]" /> Recently Viewed & Personalized Picks
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {recent.map((v) => (
-              <VehicleCard
-                key={v.id}
-                vehicle={v}
-                isFavorite={favoriteVehicleIds.includes(v.id)}
-                isCompared={compareVehicleIds.includes(v.id)}
-                onToggleFavorite={toggleFavorite}
-                onToggleCompare={toggleCompare}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filtered.slice(0, 18).map((v) => (
-          <VehicleCard
-            key={v.id}
-            vehicle={v}
-            isFavorite={favoriteVehicleIds.includes(v.id)}
-            isCompared={compareVehicleIds.includes(v.id)}
-            onToggleFavorite={toggleFavorite}
-            onToggleCompare={toggleCompare}
-          />
-        ))}
-      </div>
-    </div>
-  );
-};
+export { CustomerBrowsePage } from './CustomerBrowsePage';
 
 export const CustomerFavoritesPage: React.FC = () => {
   const { vehicles, favoriteVehicleIds, compareVehicleIds, toggleFavorite, toggleCompare } = useMockRepository();
