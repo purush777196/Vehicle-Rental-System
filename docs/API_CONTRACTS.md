@@ -136,7 +136,8 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot booking controller. Frontend `bookingService.createBooking` posts to `POST /api/bookings` when `VITE_USE_MOCK_API=false` and creates clearly labeled demo bookings via `useMockRepository` when `VITE_USE_MOCK_API=true`.
 
 ### Endpoint & Guarantees
-- `POST /api/bookings`: Creates a new reservation with initial status `PENDING` and a server-generated unique `referenceCode`.
+- `POST /api/bookings`: Creates a new reservation with initial status `PENDING` and a server-generated unique `referenceCode` (`UNIQUE` database constraint on `bookings.reference_code`; retries on collision). `CONFIRMED` status is only assigned after Booking Manager approval workflow completion.
+- **Status & Notification Integrity:** Persist `status` (`PENDING`) and `paymentStatus` separately, return `createdAt` timestamp from the database, and dispatch customer + manager confirmation notifications upon creation.
 - **Authenticated Ownership:** Derive `customerId` strictly from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`); never trust client-submitted `customerId`.
 - **Server-Side Pricing:** Recompute base rental, add-ons, additional driver charge, insurance, coupon discounts, 18% GST, and security deposit on the server rather than trusting client-computed totals.
 - **Transactional Concurrency Control:** Lock the vehicle row / date interval in PostgreSQL (`SELECT ... FOR UPDATE` or `EXCLUDE USING gist`) to prevent overlapping bookings and duplicate submissions.
