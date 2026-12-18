@@ -97,4 +97,5 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 
 ### Endpoint
 - `GET /api/vehicles`: Returns approved and active vehicle listings (`approvalStatus=APPROVED`, `activeOnly=true`, excluding `INACTIVE`, `PENDING_APPROVAL`, and `archived` records) with optional filters (`search`, `category`, `fuelType`, `transmission`, `city`, `minPrice`, `maxPrice`, `minSeats`, `minRating`, `onlyAvailable`, `sortBy`).
+  - `search`: Case-insensitive partial/tokenized keyword match across `brand`, `model`, `name`, `category`, `locationName` (pickup location), and `city`.
 - `GET /api/vehicles/{id}`: Returns full details for a single approved, active vehicle.
