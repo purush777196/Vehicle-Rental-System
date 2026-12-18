@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { favoriteService } from '../../services/favoriteService';
 import { isApprovedActiveVehicle, vehicleService } from '../../services/vehicleService';
 import type { Vehicle } from '../../types/domain';
 import { ImageGallery } from '../../components/common/ImageGallery';
@@ -27,7 +28,6 @@ import { VehicleCard } from '../../components/common/VehicleCard';
 import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
 import { formatDate, formatINR } from '../../utils/formatters';
 import { calculateBookingPrice } from '../../utils/bookingCalculator';
-import { toast } from 'sonner';
 
 export const VehicleDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -38,7 +38,6 @@ export const VehicleDetailsPage: React.FC = () => {
     reviews,
     favoriteVehicleIds,
     compareVehicleIds,
-    toggleFavorite,
     toggleCompare,
     recordRecentlyViewed,
     checkVehicleAvailability,
@@ -170,8 +169,7 @@ export const VehicleDetailsPage: React.FC = () => {
             variant="outline"
             size="sm"
             onClick={() => {
-              toggleFavorite(vehicle.id);
-              toast.success(isFav ? 'Removed from favorites' : 'Added to favorites');
+              void favoriteService.toggleFavorite(vehicle.id, vehicle.name);
             }}
             leftIcon={<Heart className={`h-4 w-4 ${isFav ? 'fill-red-500 text-red-500' : ''}`} />}
           >
@@ -488,7 +486,9 @@ export const VehicleDetailsPage: React.FC = () => {
                 vehicle={s}
                 isFavorite={favoriteVehicleIds.includes(s.id)}
                 isCompared={compareVehicleIds.includes(s.id)}
-                onToggleFavorite={toggleFavorite}
+                onToggleFavorite={(vid) => {
+                  void favoriteService.toggleFavorite(vid, s.name);
+                }}
                 onToggleCompare={toggleCompare}
               />
             ))}

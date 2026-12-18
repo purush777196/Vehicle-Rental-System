@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ENV } from '../../config/env';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { favoriteService } from '../../services/favoriteService';
 import {
   DEFAULT_CATALOG_FILTERS,
   filterAndSortVehicles,
@@ -147,10 +148,17 @@ export const CustomerBrowsePage: React.FC = () => {
     favoriteVehicleIds,
     compareVehicleIds,
     recentlyViewedIds,
-    toggleFavorite,
     toggleCompare,
     checkVehicleAvailability,
   } = useMockRepository();
+
+  const handleToggleFavorite = useCallback(
+    (vehicleId: string) => {
+      const target = repoVehicles.find((v) => v.id === vehicleId);
+      void favoriteService.toggleFavorite(vehicleId, target?.name);
+    },
+    [repoVehicles]
+  );
 
   const initialQuery = searchParams.get('q') || '';
   const initialSort = parseSortParam(searchParams.get('sort'));
@@ -747,7 +755,7 @@ export const CustomerBrowsePage: React.FC = () => {
                         vehicle={v}
                         isFavorite={favoriteVehicleIds.includes(v.id)}
                         isCompared={compareVehicleIds.includes(v.id)}
-                        onToggleFavorite={toggleFavorite}
+                        onToggleFavorite={handleToggleFavorite}
                         onToggleCompare={toggleCompare}
                       />
                     ))}
@@ -801,7 +809,7 @@ export const CustomerBrowsePage: React.FC = () => {
                         viewMode={viewMode}
                         isFavorite={favoriteVehicleIds.includes(v.id)}
                         isCompared={compareVehicleIds.includes(v.id)}
-                        onToggleFavorite={toggleFavorite}
+                        onToggleFavorite={handleToggleFavorite}
                         onToggleCompare={toggleCompare}
                       />
                     ))}

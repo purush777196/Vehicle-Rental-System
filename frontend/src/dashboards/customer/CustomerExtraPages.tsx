@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { FileText, MessageSquarePlus, Scale } from 'lucide-react';
+import { FileText, MessageSquarePlus } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import { PageHeader } from '../../components/common/PageHeader';
-import { VehicleCard } from '../../components/common/VehicleCard';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -15,39 +13,7 @@ import { formatDate, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
 export { CustomerBrowsePage } from './CustomerBrowsePage';
-
-export const CustomerFavoritesPage: React.FC = () => {
-  const { vehicles, favoriteVehicleIds, compareVehicleIds, toggleFavorite, toggleCompare } = useMockRepository();
-  const favs = vehicles.filter((v) => favoriteVehicleIds.includes(v.id));
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Favorites & Comparison"
-        subtitle="Your saved shortlist and side-by-side comparison tray."
-        actions={
-          <Link to="/compare">
-            <Button size="sm" leftIcon={<Scale className="h-4 w-4" />}>
-              Open Full Comparison ({compareVehicleIds.length})
-            </Button>
-          </Link>
-        }
-      />
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {favs.map((v) => (
-          <VehicleCard
-            key={v.id}
-            vehicle={v}
-            isFavorite
-            isCompared={compareVehicleIds.includes(v.id)}
-            onToggleFavorite={toggleFavorite}
-            onToggleCompare={toggleCompare}
-          />
-        ))}
-      </div>
-    </div>
-  );
-};
+export { CustomerFavoritesPage } from './CustomerFavoritesPage';
 
 export const CustomerPaymentsPage: React.FC = () => {
   const { payments, bookings } = useMockRepository();
