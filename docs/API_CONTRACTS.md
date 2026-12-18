@@ -96,6 +96,13 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot vehicle catalog service. Frontend `vehicleService.listVehicles` queries `GET /api/vehicles` when `VITE_USE_MOCK_API=false` and falls back to `useMockRepository` when `VITE_USE_MOCK_API=true`.
 
 ### Endpoint
-- `GET /api/vehicles`: Returns approved and active vehicle listings (`approvalStatus=APPROVED`, `activeOnly=true`, excluding `INACTIVE`, `PENDING_APPROVAL`, and `archived` records) with optional filters (`search`, `category`, `fuelType`, `transmission`, `city`, `minPrice`, `maxPrice`, `minSeats`, `minRating`, `onlyAvailable`, `sortBy`).
+- `GET /api/vehicles`: Returns approved and active vehicle listings (`approvalStatus=APPROVED`, `activeOnly=true`, excluding `INACTIVE`, `PENDING_APPROVAL`, and `archived` records) with optional filters:
   - `search`: Case-insensitive partial/tokenized keyword match across `brand`, `model`, `name`, `category`, `locationName` (pickup location), and `city`.
+  - `category`: Vehicle category (`CAR`, `BIKE`, `SUV`, `SCOOTER`, `LUXURY`, `ELECTRIC`, `VAN`, `COMMERCIAL`).
+  - `fuelType`: Comma-separated or single fuel type (`PETROL`, `DIESEL`, `ELECTRIC`, `CNG`, `HYBRID`).
+  - `transmission`: Comma-separated or single transmission (`MANUAL`, `AUTOMATIC`).
+  - `brand`, `model`, `city`: Comma-separated brand/city filters and partial model match.
+  - `minPrice`, `maxPrice`, `minSeats`, `minRating`: Numeric range/threshold filters.
+  - `pickupDate`, `returnDate`: ISO date window checked against overlapping bookings & blocked dates in PostgreSQL.
+  - `sortBy`: `POPULAR`, `PRICE_ASC`, `PRICE_DESC`, `RATING`.
 - `GET /api/vehicles/{id}`: Returns full details for a single approved, active vehicle.

@@ -1,22 +1,39 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Clock, LayoutGrid, List, MapPin, Scale, Search, Sparkles, Tag, X } from 'lucide-react';
+import {
+  Clock,
+  LayoutGrid,
+  List,
+  MapPin,
+  Scale,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Tag,
+  X,
+} from 'lucide-react';
 import { ENV } from '../../config/env';
 import { useMockRepository } from '../../mocks/mockRepository';
 import {
+  DEFAULT_CATALOG_FILTERS,
+  filterAndSortVehicles,
   isApprovedActiveVehicle,
-  matchesVehicleSearch,
   vehicleService,
+  type CatalogFilterState,
+  type FilterCategoryOption,
+  type VehicleFilterParams,
 } from '../../services/vehicleService';
-import type { Vehicle, VehicleCategory } from '../../types/domain';
+import type { FuelType, TransmissionType, Vehicle, VehicleCategory } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { VehicleCard } from '../../components/common/VehicleCard';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { Drawer } from '../../components/ui/Drawer';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { Pagination } from '../../components/ui/Pagination';
 import { EmptyState, ErrorState } from '../../components/ui/EmptyState';
 import { Skeleton } from '../../components/ui/Skeleton';
+import { VehicleFilterPanel } from './VehicleFilterPanel';
 
 type CatalogTabCategory = 'ALL' | 'CAR' | 'BIKE' | 'SUV' | 'SCOOTER' | 'LUXURY' | 'ELECTRIC';
 type SortOption = 'POPULAR' | 'PRICE_ASC' | 'PRICE_DESC' | 'RATING';
@@ -24,6 +41,12 @@ type SortOption = 'POPULAR' | 'PRICE_ASC' | 'PRICE_DESC' | 'RATING';
 interface SearchSuggestion {
   value: string;
   type: 'Vehicle' | 'Brand' | 'Category' | 'Location';
+}
+
+interface ActiveFilterChip {
+  key: string;
+  label: string;
+  onRemove: () => void;
 }
 
 const CATEGORY_TABS: Array<{ id: CatalogTabCategory; label: string }> = [
@@ -35,6 +58,20 @@ const CATEGORY_TABS: Array<{ id: CatalogTabCategory; label: string }> = [
   { id: 'LUXURY', label: 'Luxury' },
   { id: 'ELECTRIC', label: 'Electric Vehicles' },
 ];
+
+const VALID_CATEGORIES: FilterCategoryOption[] = [
+  'ALL',
+  'CAR',
+  'BIKE',
+  'SUV',
+  'SCOOTER',
+  'LUXURY',
+  'ELECTRIC',
+  'VAN',
+  'COMMERCIAL',
+];
+const VALID_FUELS: FuelType[] = ['PETROL', 'DIESEL', 'ELECTRIC', 'CNG', 'HYBRID'];
+const VALID_TRANSMISSIONS: TransmissionType[] = ['MANUAL', 'AUTOMATIC'];
 
 const HELPFUL_SUGGESTIONS = ['Hyundai Creta', 'Bengaluru', 'Mumbai', 'SUV', 'ELECTRIC', 'Royal Enfield'];
 const SEARCH_HISTORY_KEY = 'drivesphere-vehicle-search-history-v1';
@@ -60,11 +97,39 @@ function writeSearchHistory(items: string[]) {
   }
 }
 
-function parseCategoryParam(raw: string | null): CatalogTabCategory {
-  if (raw && CATEGORY_TABS.some((t) => t.id === raw)) {
-    return raw as CatalogTabCategory;
-  }
-  return 'ALL';
+function parseListParam(raw: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function parseFiltersFromSearchParams(params: URLSearchParams): CatalogFilterState {
+  const rawCategory = params.get('category') as FilterCategoryOption | null;
+  const category = rawCategory && VALID_CATEGORIES.includes(rawCategory) ? rawCategory : 'ALL';
+
+  const fuelTypes = parseListParam(params.get('fuel')).filter((f): f is FuelType =>
+    VALID_FUELS.includes(f as FuelType)
+  );
+  const transmissions = parseListParam(params.get('transmission')).filter((t): t is TransmissionType =>
+    VALID_TRANSMISSIONS.includes(t as TransmissionType)
+  );
+
+  return {
+    category,
+    minPrice: params.get('minPrice') || '',
+    maxPrice: params.get('maxPrice') || '',
+    fuelTypes,
+    transmissions,
+    minSeats: Math.max(0, Number(params.get('seats')) || 0),
+    brands: parseListParam(params.get('brand')),
+    model: params.get('model') || '',
+    minRating: Math.max(0, Number(params.get('rating')) || 0),
+    cities: parseListParam(params.get('location')),
+    pickupDate: params.get('pickup') || '',
+    returnDate: params.get('return') || '',
+  };
 }
 
 function parseSortParam(raw: string | null): SortOption {
@@ -78,15 +143,16 @@ export const CustomerBrowsePage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     vehicles: repoVehicles,
+    branches,
     favoriteVehicleIds,
     compareVehicleIds,
     recentlyViewedIds,
     toggleFavorite,
     toggleCompare,
+    checkVehicleAvailability,
   } = useMockRepository();
 
   const initialQuery = searchParams.get('q') || '';
-  const initialCategory = parseCategoryParam(searchParams.get('category'));
   const initialSort = parseSortParam(searchParams.get('sort'));
   const initialPage = Math.max(1, Number(searchParams.get('page')) || 1);
 
@@ -96,10 +162,13 @@ export const CustomerBrowsePage: React.FC = () => {
 
   const [searchInput, setSearchInput] = useState(initialQuery);
   const [debouncedSearch, setDebouncedSearch] = useState(initialQuery);
-  const [activeCategory, setActiveCategory] = useState<CatalogTabCategory>(initialCategory);
+  const [filters, setFilters] = useState<CatalogFilterState>(() =>
+    parseFiltersFromSearchParams(searchParams)
+  );
   const [sortBy, setSortBy] = useState<SortOption>(initialSort);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [page, setPage] = useState(initialPage);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchHistory, setSearchHistory] = useState<string[]>(() => readSearchHistory());
@@ -129,18 +198,29 @@ export const CustomerBrowsePage: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [searchInput, recordSearchTerm]);
 
-  // Preserve search query, category, sort, and page in URL parameters
+  // Preserve search, filters, sort, and page in URL parameters
   useEffect(() => {
     const nextParams = new URLSearchParams();
     if (debouncedSearch.trim()) nextParams.set('q', debouncedSearch.trim());
-    if (activeCategory !== 'ALL') nextParams.set('category', activeCategory);
+    if (filters.category !== 'ALL') nextParams.set('category', filters.category);
+    if (filters.minPrice.trim()) nextParams.set('minPrice', filters.minPrice.trim());
+    if (filters.maxPrice.trim()) nextParams.set('maxPrice', filters.maxPrice.trim());
+    if (filters.fuelTypes.length > 0) nextParams.set('fuel', filters.fuelTypes.join(','));
+    if (filters.transmissions.length > 0) nextParams.set('transmission', filters.transmissions.join(','));
+    if (filters.minSeats > 0) nextParams.set('seats', String(filters.minSeats));
+    if (filters.brands.length > 0) nextParams.set('brand', filters.brands.join(','));
+    if (filters.model.trim()) nextParams.set('model', filters.model.trim());
+    if (filters.minRating > 0) nextParams.set('rating', String(filters.minRating));
+    if (filters.cities.length > 0) nextParams.set('location', filters.cities.join(','));
+    if (filters.pickupDate) nextParams.set('pickup', filters.pickupDate);
+    if (filters.returnDate) nextParams.set('return', filters.returnDate);
     if (sortBy !== 'POPULAR') nextParams.set('sort', sortBy);
     if (page > 1) nextParams.set('page', String(page));
 
     if (nextParams.toString() !== searchParams.toString()) {
       setSearchParams(nextParams, { replace: true });
     }
-  }, [debouncedSearch, activeCategory, sortBy, page, searchParams, setSearchParams]);
+  }, [debouncedSearch, filters, sortBy, page, searchParams, setSearchParams]);
 
   // Close autocomplete dropdown on outside click
   useEffect(() => {
@@ -153,23 +233,39 @@ export const CustomerBrowsePage: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const serviceFilterParams: VehicleFilterParams = useMemo(
+    () => ({
+      search: debouncedSearch.trim() || undefined,
+      category: filters.category,
+      fuelTypes: filters.fuelTypes.length > 0 ? filters.fuelTypes : undefined,
+      transmissions: filters.transmissions.length > 0 ? filters.transmissions : undefined,
+      cities: filters.cities.length > 0 ? filters.cities : undefined,
+      brands: filters.brands.length > 0 ? filters.brands : undefined,
+      model: filters.model.trim() || undefined,
+      minPrice: filters.minPrice.trim() !== '' ? Number(filters.minPrice) : undefined,
+      maxPrice: filters.maxPrice.trim() !== '' ? Number(filters.maxPrice) : undefined,
+      minSeats: filters.minSeats > 0 ? filters.minSeats : undefined,
+      minRating: filters.minRating > 0 ? filters.minRating : undefined,
+      pickupDate: filters.pickupDate || undefined,
+      returnDate: filters.returnDate || undefined,
+      sortBy,
+      onlyApprovedActive: true,
+    }),
+    [debouncedSearch, filters, sortBy]
+  );
+
   const loadVehicles = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const items = await vehicleService.listVehicles({
-        search: debouncedSearch.trim() || undefined,
-        category: activeCategory,
-        sortBy,
-        onlyApprovedActive: true,
-      });
+      const items = await vehicleService.listVehicles(serviceFilterParams);
       setCatalogVehicles(items.filter(isApprovedActiveVehicle));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load vehicle catalog.');
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, activeCategory, sortBy]);
+  }, [serviceFilterParams]);
 
   useEffect(() => {
     void loadVehicles();
@@ -179,6 +275,19 @@ export const CustomerBrowsePage: React.FC = () => {
     () => repoVehicles.filter(isApprovedActiveVehicle),
     [repoVehicles]
   );
+
+  const availableBrands = useMemo(
+    () => Array.from(new Set(allApprovedVehicles.map((v) => v.brand))).sort(),
+    [allApprovedVehicles]
+  );
+
+  const availableCities = useMemo(() => {
+    const citySet = new Set<string>([
+      ...branches.map((b) => b.city),
+      ...allApprovedVehicles.map((v) => v.city),
+    ]);
+    return Array.from(citySet).sort();
+  }, [branches, allApprovedVehicles]);
 
   const tabItems: TabItem[] = useMemo(() => {
     const baseSource = ENV.USE_MOCK_API ? allApprovedVehicles : catalogVehicles;
@@ -196,21 +305,8 @@ export const CustomerBrowsePage: React.FC = () => {
     if (!ENV.USE_MOCK_API) {
       return catalogVehicles.filter(isApprovedActiveVehicle);
     }
-
-    let items = allApprovedVehicles;
-    if (activeCategory !== 'ALL') {
-      items = items.filter((v) => v.category === activeCategory);
-    }
-    if (debouncedSearch.trim()) {
-      items = items.filter((v) => matchesVehicleSearch(v, debouncedSearch));
-    }
-    return [...items].sort((a, b) => {
-      if (sortBy === 'PRICE_ASC') return a.pricing.dailyRate - b.pricing.dailyRate;
-      if (sortBy === 'PRICE_DESC') return b.pricing.dailyRate - a.pricing.dailyRate;
-      if (sortBy === 'RATING') return b.rating - a.rating;
-      return b.totalTrips - a.totalTrips;
-    });
-  }, [allApprovedVehicles, catalogVehicles, activeCategory, debouncedSearch, sortBy]);
+    return filterAndSortVehicles(allApprovedVehicles, serviceFilterParams, checkVehicleAvailability);
+  }, [allApprovedVehicles, catalogVehicles, serviceFilterParams, checkVehicleAvailability]);
 
   const suggestions: SearchSuggestion[] = useMemo(() => {
     const pool = ENV.USE_MOCK_API ? allApprovedVehicles : catalogVehicles;
@@ -239,6 +335,124 @@ export const CustomerBrowsePage: React.FC = () => {
     return results.slice(0, 8);
   }, [allApprovedVehicles, catalogVehicles, searchInput]);
 
+  const updateFilters = useCallback((patch: Partial<CatalogFilterState>) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+    setPage(1);
+  }, []);
+
+  const handleClearSearch = () => {
+    setSearchInput('');
+    setDebouncedSearch('');
+    setPage(1);
+    setDropdownOpen(false);
+  };
+
+  const handleResetAll = () => {
+    setSearchInput('');
+    setDebouncedSearch('');
+    setFilters(DEFAULT_CATALOG_FILTERS);
+    setSortBy('POPULAR');
+    setPage(1);
+    setDropdownOpen(false);
+  };
+
+  const activeFilterChips: ActiveFilterChip[] = useMemo(() => {
+    const chips: ActiveFilterChip[] = [];
+
+    if (debouncedSearch.trim()) {
+      chips.push({
+        key: 'search',
+        label: `Search: "${debouncedSearch.trim()}"`,
+        onRemove: handleClearSearch,
+      });
+    }
+    if (filters.category !== 'ALL') {
+      chips.push({
+        key: 'category',
+        label: `Category: ${filters.category}`,
+        onRemove: () => updateFilters({ category: 'ALL' }),
+      });
+    }
+    if (filters.minPrice.trim()) {
+      chips.push({
+        key: 'minPrice',
+        label: `Min ₹${filters.minPrice}`,
+        onRemove: () => updateFilters({ minPrice: '' }),
+      });
+    }
+    if (filters.maxPrice.trim()) {
+      chips.push({
+        key: 'maxPrice',
+        label: `Max ₹${filters.maxPrice}`,
+        onRemove: () => updateFilters({ maxPrice: '' }),
+      });
+    }
+    for (const fuel of filters.fuelTypes) {
+      chips.push({
+        key: `fuel-${fuel}`,
+        label: `Fuel: ${fuel}`,
+        onRemove: () =>
+          updateFilters({ fuelTypes: filters.fuelTypes.filter((item) => item !== fuel) }),
+      });
+    }
+    for (const tr of filters.transmissions) {
+      chips.push({
+        key: `tr-${tr}`,
+        label: `Transmission: ${tr}`,
+        onRemove: () =>
+          updateFilters({ transmissions: filters.transmissions.filter((item) => item !== tr) }),
+      });
+    }
+    if (filters.minSeats > 0) {
+      chips.push({
+        key: 'seats',
+        label: `${filters.minSeats}+ Seats`,
+        onRemove: () => updateFilters({ minSeats: 0 }),
+      });
+    }
+    for (const brand of filters.brands) {
+      chips.push({
+        key: `brand-${brand}`,
+        label: `Brand: ${brand}`,
+        onRemove: () =>
+          updateFilters({ brands: filters.brands.filter((item) => item !== brand) }),
+      });
+    }
+    if (filters.model.trim()) {
+      chips.push({
+        key: 'model',
+        label: `Model: ${filters.model.trim()}`,
+        onRemove: () => updateFilters({ model: '' }),
+      });
+    }
+    if (filters.minRating > 0) {
+      chips.push({
+        key: 'rating',
+        label: `Rating: ${filters.minRating}+ ★`,
+        onRemove: () => updateFilters({ minRating: 0 }),
+      });
+    }
+    for (const city of filters.cities) {
+      chips.push({
+        key: `city-${city}`,
+        label: `Location: ${city}`,
+        onRemove: () =>
+          updateFilters({ cities: filters.cities.filter((item) => item !== city) }),
+      });
+    }
+    if (filters.pickupDate || filters.returnDate) {
+      chips.push({
+        key: 'dates',
+        label: `Dates: ${filters.pickupDate || '...'} → ${filters.returnDate || '...'}`,
+        onRemove: () => updateFilters({ pickupDate: '', returnDate: '' }),
+      });
+    }
+
+    return chips;
+  }, [debouncedSearch, filters, updateFilters]);
+
+  const activeSideFilterCount = activeFilterChips.filter((c) => c.key !== 'search').length;
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pagedVehicles = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -255,48 +469,45 @@ export const CustomerBrowsePage: React.FC = () => {
     }
   };
 
-  const handleClearSearch = () => {
-    setSearchInput('');
-    setDebouncedSearch('');
-    setPage(1);
-    setDropdownOpen(false);
-  };
-
-  const handleResetFilters = () => {
-    setSearchInput('');
-    setDebouncedSearch('');
-    setActiveCategory('ALL');
-    setSortBy('POPULAR');
-    setPage(1);
-    setDropdownOpen(false);
-  };
-
   const handleClearHistory = () => {
     setSearchHistory([]);
     writeSearchHistory([]);
   };
 
+  const hasAnyActiveFilter = activeFilterChips.length > 0;
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Discover Fleet"
-        subtitle="Browse approved, active vehicles by brand, model, category, or pickup location."
+        subtitle="Browse approved, active vehicles by brand, model, category, price, or pickup availability."
         actions={
-          <Link to="/compare">
-            <Button variant="outline" size="sm" leftIcon={<Scale className="h-4 w-4" />}>
-              Compare ({compareVehicleIds.length})
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="lg:hidden"
+              leftIcon={<SlidersHorizontal className="h-4 w-4" />}
+              onClick={() => setMobileFilterOpen(true)}
+            >
+              Filters{activeSideFilterCount > 0 ? ` (${activeSideFilterCount})` : ''}
             </Button>
-          </Link>
+            <Link to="/compare">
+              <Button variant="outline" size="sm" leftIcon={<Scale className="h-4 w-4" />}>
+                Compare ({compareVehicleIds.length})
+              </Button>
+            </Link>
+          </div>
         }
       />
 
       <div className="space-y-4">
         <Tabs
           items={tabItems}
-          activeId={activeCategory}
+          activeId={filters.category}
           onChange={(id) => {
-            setActiveCategory(id as CatalogTabCategory);
-            setPage(1);
+            updateFilters({ category: id as CatalogTabCategory });
           }}
         />
 
@@ -448,130 +659,194 @@ export const CustomerBrowsePage: React.FC = () => {
         </Card>
       </div>
 
+      {/* Active filter chips + matching count */}
       {!loading && !error && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <p data-testid="matching-vehicle-count" className="font-medium">
-            <span className="font-bold text-slate-900 dark:text-white">{filtered.length}</span>{' '}
-            {filtered.length === 1 ? 'matching vehicle' : 'matching vehicles'}
-            {debouncedSearch.trim() ? ` for "${debouncedSearch.trim()}"` : ''}
-          </p>
-          {(debouncedSearch.trim() || activeCategory !== 'ALL') && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="font-semibold text-[#2563EB] hover:underline"
-            >
-              Clear all filters
-            </button>
-          )}
-        </div>
-      )}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <p data-testid="matching-vehicle-count" className="font-medium">
+              <span className="font-bold text-slate-900 dark:text-white">{filtered.length}</span>{' '}
+              {filtered.length === 1 ? 'matching vehicle' : 'matching vehicles'}
+              {debouncedSearch.trim() ? ` for "${debouncedSearch.trim()}"` : ''}
+            </p>
+            {hasAnyActiveFilter && (
+              <Button type="button" variant="ghost" size="sm" onClick={handleResetAll}>
+                Clear All Filters
+              </Button>
+            )}
+          </div>
 
-      {loading ? (
-        <div
-          aria-label="Loading vehicles"
-          className={
-            viewMode === 'grid'
-              ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5'
-              : 'space-y-4'
-          }
-        >
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <Card key={idx} className="space-y-3 p-4">
-              <Skeleton className="h-44 w-full" />
-              <Skeleton className="h-5 w-2/3" />
-              <Skeleton className="h-4 w-1/2" />
-              <Skeleton className="h-9 w-full" />
-            </Card>
-          ))}
-        </div>
-      ) : error ? (
-        <ErrorState title="Unable to load vehicle catalog" message={error} onRetry={() => void loadVehicles()} />
-      ) : (
-        <>
-          {recent.length > 0 && activeCategory === 'ALL' && !debouncedSearch.trim() && safePage === 1 && (
-            <div className="space-y-3">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <Sparkles className="h-4 w-4 text-[#F59E0B]" /> Recently Viewed & Personalized Picks
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {recent.map((v) => (
-                  <VehicleCard
-                    key={`recent-${v.id}`}
-                    vehicle={v}
-                    isFavorite={favoriteVehicleIds.includes(v.id)}
-                    isCompared={compareVehicleIds.includes(v.id)}
-                    onToggleFavorite={toggleFavorite}
-                    onToggleCompare={toggleCompare}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {pagedVehicles.length === 0 ? (
-            <div className="space-y-4">
-              <EmptyState
-                title="No matching vehicles found"
-                description={
-                  debouncedSearch.trim()
-                    ? `No approved active listings matched "${debouncedSearch.trim()}". Try a different brand, city, category, or clear your search.`
-                    : 'Try switching vehicle categories or clearing your search query to browse all approved listings.'
-                }
-                actionLabel="Reset Filters"
-                onAction={handleResetFilters}
-              />
-              <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-                <span className="text-slate-500">Try searching:</span>
-                {HELPFUL_SUGGESTIONS.map((term) => (
+          {activeFilterChips.length > 0 && (
+            <div data-testid="active-filter-chips" className="flex flex-wrap items-center gap-2">
+              {activeFilterChips.map((chip) => (
+                <span
+                  key={chip.key}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 text-xs font-medium text-[#2563EB] dark:text-blue-300"
+                >
+                  <span>{chip.label}</span>
                   <button
-                    key={term}
                     type="button"
-                    onClick={() => {
-                      setActiveCategory('ALL');
-                      applyImmediateSearch(term);
-                    }}
-                    className="px-3 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#2563EB] hover:text-[#2563EB] font-medium transition-colors"
+                    aria-label={`Remove ${chip.label} filter`}
+                    onClick={chip.onRemove}
+                    className="rounded-full p-0.5 hover:bg-blue-100 dark:hover:bg-blue-900/60"
                   >
-                    {term}
+                    <X className="h-3 w-3" />
                   </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <div
-                data-testid="vehicle-catalog-container"
-                className={
-                  viewMode === 'grid'
-                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5'
-                    : 'flex flex-col gap-4'
-                }
-              >
-                {pagedVehicles.map((v) => (
-                  <VehicleCard
-                    key={v.id}
-                    vehicle={v}
-                    viewMode={viewMode}
-                    isFavorite={favoriteVehicleIds.includes(v.id)}
-                    isCompared={compareVehicleIds.includes(v.id)}
-                    onToggleFavorite={toggleFavorite}
-                    onToggleCompare={toggleCompare}
-                  />
-                ))}
-              </div>
-
-              <Pagination
-                page={safePage}
-                totalPages={totalPages}
-                totalItems={filtered.length}
-                pageSize={PAGE_SIZE}
-                onPageChange={setPage}
-              />
+                </span>
+              ))}
             </div>
           )}
-        </>
+        </div>
       )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <aside className="hidden lg:block lg:col-span-3">
+          <Card className="sticky top-20">
+            <VehicleFilterPanel
+              filters={filters}
+              availableBrands={availableBrands}
+              availableCities={availableCities}
+              activeFilterCount={activeSideFilterCount}
+              onUpdate={updateFilters}
+              onClearAll={handleResetAll}
+            />
+          </Card>
+        </aside>
+
+        <div className="lg:col-span-9 space-y-6">
+          {loading ? (
+            <div
+              aria-label="Loading vehicles"
+              className={
+                viewMode === 'grid'
+                  ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5'
+                  : 'space-y-4'
+              }
+            >
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <Card key={idx} className="space-y-3 p-4">
+                  <Skeleton className="h-44 w-full" />
+                  <Skeleton className="h-5 w-2/3" />
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-9 w-full" />
+                </Card>
+              ))}
+            </div>
+          ) : error ? (
+            <ErrorState title="Unable to load vehicle catalog" message={error} onRetry={() => void loadVehicles()} />
+          ) : (
+            <>
+              {recent.length > 0 && !hasAnyActiveFilter && safePage === 1 && (
+                <div className="space-y-3">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4 text-[#F59E0B]" /> Recently Viewed & Personalized Picks
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {recent.map((v) => (
+                      <VehicleCard
+                        key={`recent-${v.id}`}
+                        vehicle={v}
+                        isFavorite={favoriteVehicleIds.includes(v.id)}
+                        isCompared={compareVehicleIds.includes(v.id)}
+                        onToggleFavorite={toggleFavorite}
+                        onToggleCompare={toggleCompare}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {pagedVehicles.length === 0 ? (
+                <div className="space-y-4">
+                  <EmptyState
+                    title="No matching vehicles found"
+                    description={
+                      debouncedSearch.trim()
+                        ? `No approved active listings matched "${debouncedSearch.trim()}". Try adjusting filters or selecting a suggestion below.`
+                        : 'No vehicles match the active filters. Try removing a filter or resetting all filters.'
+                    }
+                    actionLabel="Reset Filters"
+                    onAction={handleResetAll}
+                  />
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                    <span className="text-slate-500">Try searching:</span>
+                    {HELPFUL_SUGGESTIONS.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() => {
+                          setFilters(DEFAULT_CATALOG_FILTERS);
+                          applyImmediateSearch(term);
+                        }}
+                        className="px-3 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#2563EB] hover:text-[#2563EB] font-medium transition-colors"
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  <div
+                    data-testid="vehicle-catalog-container"
+                    className={
+                      viewMode === 'grid'
+                        ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5'
+                        : 'flex flex-col gap-4'
+                    }
+                  >
+                    {pagedVehicles.map((v) => (
+                      <VehicleCard
+                        key={v.id}
+                        vehicle={v}
+                        viewMode={viewMode}
+                        isFavorite={favoriteVehicleIds.includes(v.id)}
+                        isCompared={compareVehicleIds.includes(v.id)}
+                        onToggleFavorite={toggleFavorite}
+                        onToggleCompare={toggleCompare}
+                      />
+                    ))}
+                  </div>
+
+                  <Pagination
+                    page={safePage}
+                    totalPages={totalPages}
+                    totalItems={filtered.length}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setPage}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Responsive Mobile Filter Drawer */}
+      <Drawer
+        open={mobileFilterOpen}
+        onClose={() => setMobileFilterOpen(false)}
+        title="Filter Vehicles"
+        subtitle={`${filtered.length} matching ${filtered.length === 1 ? 'vehicle' : 'vehicles'}`}
+        footer={
+          <div className="flex items-center justify-between w-full gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={handleResetAll}>
+              Clear All Filters
+            </Button>
+            <Button type="button" size="sm" onClick={() => setMobileFilterOpen(false)}>
+              Show {filtered.length} Results
+            </Button>
+          </div>
+        }
+      >
+        <VehicleFilterPanel
+          filters={filters}
+          availableBrands={availableBrands}
+          availableCities={availableCities}
+          activeFilterCount={activeSideFilterCount}
+          onUpdate={updateFilters}
+          onClearAll={handleResetAll}
+        />
+      </Drawer>
     </div>
   );
 };
