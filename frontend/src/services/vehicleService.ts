@@ -27,6 +27,23 @@ export function isApprovedActiveVehicle(vehicle: Vehicle): boolean {
   );
 }
 
+export function matchesVehicleSearch(vehicle: Vehicle, rawQuery: string): boolean {
+  const normalized = rawQuery.trim().toLowerCase();
+  if (!normalized) return true;
+
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  const searchableFields = [
+    vehicle.name,
+    vehicle.brand,
+    vehicle.model,
+    vehicle.category,
+    vehicle.locationName,
+    vehicle.city,
+  ].map((field) => field.toLowerCase());
+
+  return tokens.every((token) => searchableFields.some((field) => field.includes(token)));
+}
+
 export const vehicleService = {
   async listVehicles(filters?: VehicleFilterParams): Promise<Vehicle[]> {
     const enforceApprovedActive = filters?.onlyApprovedActive !== false;
@@ -34,7 +51,18 @@ export const vehicleService = {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.get<Vehicle[]>('/vehicles', {
         params: {
-          ...filters,
+          search: filters?.search?.trim() || undefined,
+          category: filters?.category && filters.category !== 'ALL' ? filters.category : undefined,
+          fuelType: filters?.fuelType && filters.fuelType !== 'ALL' ? filters.fuelType : undefined,
+          transmission:
+            filters?.transmission && filters.transmission !== 'ALL' ? filters.transmission : undefined,
+          city: filters?.city && filters.city !== 'ALL' ? filters.city : undefined,
+          minPrice: filters?.minPrice,
+          maxPrice: filters?.maxPrice,
+          minSeats: filters?.minSeats,
+          minRating: filters?.minRating,
+          onlyAvailable: filters?.onlyAvailable || undefined,
+          sortBy: filters?.sortBy,
           approvalStatus: enforceApprovedActive ? 'APPROVED' : undefined,
           activeOnly: enforceApprovedActive ? true : undefined,
         },
@@ -45,15 +73,8 @@ export const vehicleService = {
     let items = useMockRepository
       .getState()
       .vehicles.filter((v) => (enforceApprovedActive ? isApprovedActiveVehicle(v) : !v.archived));
-    if (filters?.search) {
-      const q = filters.search.toLowerCase();
-      items = items.filter(
-        (v) =>
-          v.name.toLowerCase().includes(q) ||
-          v.brand.toLowerCase().includes(q) ||
-          v.model.toLowerCase().includes(q) ||
-          v.city.toLowerCase().includes(q)
-      );
+    if (filters?.search?.trim()) {
+      items = items.filter((v) => matchesVehicleSearch(v, filters.search!));
     }
     if (filters?.category && filters.category !== 'ALL') {
       items = items.filter((v) => v.category === filters.category);
