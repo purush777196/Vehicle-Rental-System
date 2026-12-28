@@ -18,12 +18,21 @@ const FUEL_TYPES: FuelType[] = ['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']
 const TRANSMISSIONS: TransmissionType[] = ['MANUAL', 'AUTOMATIC', 'CVT'];
 const currentYear = new Date().getFullYear();
 
+const REG_NUMBER_REGEX = /^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,3}\s?\d{4}$/i;
+
 const editVehicleSchema = z.object({
   category: z.enum(['CAR', 'BIKE', 'SCOOTER', 'SUV', 'LUXURY', 'EV', 'VAN', 'PICKUP']),
   brand: z.string().trim().min(2, 'Brand is required'),
   model: z.string().trim().min(1, 'Model is required'),
   year: z.coerce.number().int().min(1995, 'Year must be 1995 or later').max(currentYear + 1),
-  registrationNumber: z.string().trim().min(4, 'Registration number is required'),
+  registrationNumber: z
+    .string()
+    .trim()
+    .regex(REG_NUMBER_REGEX, 'Enter a valid registration number (e.g. KA01AB1234)'),
+  registrationDate: z.string().trim().min(1, 'Registration date is required'),
+  registrationExpiry: z.string().trim().min(1, 'Registration expiry date is required'),
+  registrationState: z.string().trim().min(2, 'Issuing state is required'),
+  registrationAuthority: z.string().trim().min(2, 'Registration authority is required'),
   fuelType: z.enum(['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']),
   transmission: z.enum(['MANUAL', 'AUTOMATIC', 'CVT']),
   seatingCapacity: z.coerce.number().int().min(1, 'At least 1 seat').max(20, 'Max 20 seats'),
@@ -63,6 +72,10 @@ export const OwnerVehicleEditPage: React.FC = () => {
         model: vehicle.model,
         year: vehicle.year,
         registrationNumber: vehicle.registrationNumber,
+        registrationDate: vehicle.registrationDate || `${vehicle.year}-01-01`,
+        registrationExpiry: vehicle.registrationExpiry || `${vehicle.year + 15}-01-01`,
+        registrationState: vehicle.registrationState || 'Karnataka',
+        registrationAuthority: vehicle.registrationAuthority || 'RTO',
         fuelType: vehicle.fuelType,
         transmission: vehicle.transmission,
         seatingCapacity: vehicle.seatingCapacity,
@@ -116,6 +129,10 @@ export const OwnerVehicleEditPage: React.FC = () => {
         name: `${values.brand} ${values.model}`,
         year: values.year,
         registrationNumber: values.registrationNumber.toUpperCase(),
+        registrationDate: values.registrationDate,
+        registrationExpiry: values.registrationExpiry,
+        registrationState: values.registrationState,
+        registrationAuthority: values.registrationAuthority,
         fuelType: values.fuelType,
         transmission: values.transmission,
         seatingCapacity: values.seatingCapacity,
@@ -180,6 +197,10 @@ export const OwnerVehicleEditPage: React.FC = () => {
             <Input label="Model" error={errors.model?.message} {...register('model')} />
             <Input label="Year" type="number" error={errors.year?.message} {...register('year')} />
             <Input label="Registration Number" error={errors.registrationNumber?.message} {...register('registrationNumber')} />
+            <Input label="Registration Date" type="date" error={errors.registrationDate?.message} {...register('registrationDate')} />
+            <Input label="Registration Expiry" type="date" error={errors.registrationExpiry?.message} {...register('registrationExpiry')} />
+            <Input label="Issuing State" error={errors.registrationState?.message} {...register('registrationState')} />
+            <Input label="Registration Authority" error={errors.registrationAuthority?.message} {...register('registrationAuthority')} />
 
             <div className="space-y-1.5">
               <label htmlFor="edit-fuel" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
