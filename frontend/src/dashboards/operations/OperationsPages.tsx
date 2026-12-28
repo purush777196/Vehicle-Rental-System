@@ -18,6 +18,7 @@ import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import type { InspectionRecord } from '../../types/domain';
 import { calculateLateFee } from '../../utils/bookingCalculator';
+import { computeOperationsOverviewMetrics } from '../../utils/operationsMetrics';
 import { formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
@@ -25,50 +26,58 @@ export const OperationsOverviewPage: React.FC = () => {
   const { bookings, inspections } = useMockRepository();
   const pickups = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
   const returns = bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'RETURN_PENDING');
-  const overdue = bookings.filter((b) => b.status === 'RETURN_PENDING');
+  const metrics = computeOperationsOverviewMetrics(bookings);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Pickup & Return Operations Desk" subtitle="Coordinate branch handovers, OTP checks, pre/post inspections, and return settlements." />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        <StatCard title="Today's Pickups" value={pickups.length} accentColor="blue" icon={<KeyRound className="h-5 w-5" />} />
-        <StatCard title="Today's Returns" value={returns.length} accentColor="amber" icon={<ClipboardCheck className="h-5 w-5" />} />
-        <StatCard title="Upcoming Handovers" value={pickups.filter((p) => p.status === 'CONFIRMED').length} icon={<KeyRound className="h-5 w-5" />} />
-        <StatCard title="Pending Inspections" value={overdue.length} accentColor="amber" icon={<AlertCircle className="h-5 w-5" />} />
-        <StatCard title="Overdue Returns" value={overdue.length} accentColor="red" icon={<AlertCircle className="h-5 w-5" />} />
+        <StatCard title="Today's Pickups" value={metrics.todaysPickups.length} accentColor="blue" icon={<KeyRound className="h-5 w-5" />} />
+        <StatCard title="Today's Returns" value={metrics.todaysReturns.length} accentColor="amber" icon={<ClipboardCheck className="h-5 w-5" />} />
+        <StatCard title="Upcoming Handovers" value={metrics.upcomingHandoversCount} icon={<KeyRound className="h-5 w-5" />} />
+        <StatCard title="Return Pending" value={metrics.returnPendingCount} accentColor="amber" icon={<AlertCircle className="h-5 w-5" />} />
+        <StatCard title="Overdue Returns" value={metrics.overdueReturns.length} accentColor="red" icon={<AlertCircle className="h-5 w-5" />} />
         <StatCard title="Completed Checks" value={inspections.length} accentColor="green" icon={<CheckCircle2 className="h-5 w-5" />} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card className="space-y-3">
           <h2 className="text-base font-bold">Pickup Appointment Queue</h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {pickups.slice(0, 6).map((b) => (
-              <div key={b.id} className="py-2.5 flex justify-between items-center">
-                <div>
-                  <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
-                  <p className="text-slate-500">{b.customerName} • OTP: <strong className="font-mono">{b.otpCode}</strong></p>
+          {pickups.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">No confirmed or ready pickups in the queue.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {pickups.slice(0, 6).map((b) => (
+                <div key={b.id} className="py-2.5 flex justify-between items-center">
+                  <div>
+                    <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                    <p className="text-slate-500">{b.customerName} • Pickup: {formatDateTime(b.pickupDate)}</p>
+                  </div>
+                  <StatusBadge status={b.status} />
                 </div>
-                <StatusBadge status={b.status} />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
 
         <Card className="space-y-3">
           <h2 className="text-base font-bold">Active & Overdue Returns</h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {returns.slice(0, 6).map((b) => (
-              <div key={b.id} className="py-2.5 flex justify-between items-center">
-                <div>
-                  <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
-                  <p className="text-slate-500">{b.customerName} • Due: {formatDateTime(b.returnDate)}</p>
+          {returns.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">No active or pending returns at the moment.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {returns.slice(0, 6).map((b) => (
+                <div key={b.id} className="py-2.5 flex justify-between items-center">
+                  <div>
+                    <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                    <p className="text-slate-500">{b.customerName} • Due: {formatDateTime(b.returnDate)}</p>
+                  </div>
+                  <StatusBadge status={b.status} />
                 </div>
-                <StatusBadge status={b.status} />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
     </div>
