@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { ownerService } from '../../services/ownerService';
 import { useAppStore } from '../../store/appStore';
 import type { Booking, Vehicle, VehicleCategory } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -136,10 +137,13 @@ export const OwnerOverviewPage: React.FC = () => {
 };
 
 export const OwnerVehiclesPage: React.FC = () => {
-  const { vehicles, owners, branches, addVehicle, archiveVehicle, updateVehicle } = useMockRepository();
-  const owner = owners[0];
+  const { vehicles, owners, branches, addVehicle, updateVehicle } = useMockRepository();
+  const userEmail = useAppStore((s) => s.currentUser?.email);
+  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
   const myVehicles = vehicles.filter((v) => v.ownerId === owner.id);
   const [addOpen, setAddOpen] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<Vehicle | null>(null);
+  const [archiving, setArchiving] = useState(false);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<VehicleCategory>('SUV');
   const [regNo, setRegNo] = useState('');
@@ -245,10 +249,7 @@ export const OwnerVehiclesPage: React.FC = () => {
             size="sm"
             variant="ghost"
             leftIcon={<Archive className="h-3.5 w-3.5" />}
-            onClick={() => {
-              archiveVehicle(v.id, !v.archived);
-              toast.info(v.archived ? 'Vehicle restored' : 'Vehicle archived');
-            }}
+            onClick={() => setArchiveTarget(v)}
           >
             {v.archived ? 'Restore' : 'Archive'}
           </Button>
@@ -320,6 +321,48 @@ export const OwnerVehiclesPage: React.FC = () => {
             <Button type="submit">Submit Vehicle</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(archiveTarget)}
+        onClose={() => !archiving && setArchiveTarget(null)}
+        title={archiveTarget?.archived ? 'Restore Vehicle' : 'Archive Vehicle'}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {archiveTarget?.archived
+              ? `Restore ${archiveTarget.name} to your active listings?`
+              : `Archive ${archiveTarget?.name}? It will be hidden from active listings while preserving all vehicle and booking history.`}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setArchiveTarget(null)} disabled={archiving}>
+              Cancel
+            </Button>
+            <Button
+              disabled={archiving}
+              onClick={async () => {
+                if (!archiveTarget) return;
+                setArchiving(true);
+                try {
+                  const nextArchived = !archiveTarget.archived;
+                  await ownerService.setVehicleArchived(owner.id, archiveTarget.id, nextArchived);
+                  toast.success(nextArchived ? 'Vehicle archived' : 'Vehicle restored');
+                  setArchiveTarget(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Failed to update vehicle');
+                } finally {
+                  setArchiving(false);
+                }
+              }}
+            >
+              {archiving
+                ? 'Processing...'
+                : archiveTarget?.archived
+                ? 'Confirm Restore'
+                : 'Confirm Archive'}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );
@@ -585,3 +628,4 @@ export { OwnerDocumentsPage } from './OwnerDocumentsPage';
 export { OwnerVerificationStatusPage } from './OwnerVerificationStatusPage';
 export { OwnerVehicleCreatePage } from './OwnerVehicleCreatePage';
 export { OwnerVehicleEditPage } from './OwnerVehicleEditPage';
+export { OwnerVehicleImagesPage } from './OwnerVehicleImagesPage';
