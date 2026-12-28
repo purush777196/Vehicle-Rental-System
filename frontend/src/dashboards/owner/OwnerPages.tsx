@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { ownerService } from '../../services/ownerService';
 import { useAppStore } from '../../store/appStore';
 import type { Booking, Vehicle, VehicleCategory } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -39,10 +40,25 @@ const OWNER_CHART_DATA = [
 
 export const OwnerOverviewPage: React.FC = () => {
   const { vehicles, bookings, owners, transitionBookingStatus } = useMockRepository();
-  const owner = owners[0];
-  const myVehicles = vehicles.filter((v) => v.ownerId === owner.id && !v.archived);
-  const myBookings = bookings.filter((b) => b.ownerId === owner.id);
+  const userEmail = useAppStore((s) => s.currentUser?.email);
+  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
+  const myVehicles = owner ? vehicles.filter((v) => v.ownerId === owner.id && !v.archived) : [];
+  const myBookings = owner ? bookings.filter((b) => b.ownerId === owner.id) : [];
+  const today = new Date().toISOString().slice(0, 10);
   const pendingRequests = myBookings.filter((b) => b.status === 'PENDING');
+  const upcomingBookings = myBookings.filter(
+    (b) => (b.status === 'PENDING' || b.status === 'CONFIRMED') && b.pickupDate >= today
+  );
+  const activeVehicles = myVehicles.filter((v) => v.approvalStatus === 'APPROVED').length;
+  const pendingVehicles = myVehicles.filter((v) => v.approvalStatus === 'PENDING').length;
+
+  if (!owner) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Owner Dashboard" subtitle="No owner profile found." />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -52,12 +68,12 @@ export const OwnerOverviewPage: React.FC = () => {
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
-        <StatCard title="Listed" value={myVehicles.length} icon={<CarFront className="h-5 w-5" />} />
-        <StatCard title="Active" value={myVehicles.filter((v) => v.approvalStatus === 'APPROVED').length} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
-        <StatCard title="Pending Approval" value={myVehicles.filter((v) => v.approvalStatus === 'PENDING').length} accentColor="amber" icon={<ClipboardList className="h-5 w-5" />} />
-        <StatCard title="Available" value={myVehicles.filter((v) => v.status === 'AVAILABLE').length} accentColor="blue" icon={<CarFront className="h-5 w-5" />} />
-        <StatCard title="Rented" value={myVehicles.filter((v) => v.status === 'RENTED').length} accentColor="slate" icon={<CarFront className="h-5 w-5" />} />
-        <StatCard title="Monthly Earnings" value={formatINR(108500, true)} accentColor="green" icon={<IndianRupee className="h-5 w-5" />} />
+        <StatCard title="Total Vehicles" value={myVehicles.length} icon={<CarFront className="h-5 w-5" />} />
+        <StatCard title="Active Vehicles" value={activeVehicles} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
+        <StatCard title="Pending Vehicles" value={pendingVehicles} accentColor="amber" icon={<ClipboardList className="h-5 w-5" />} />
+        <StatCard title="Total Bookings" value={myBookings.length} accentColor="blue" icon={<ClipboardList className="h-5 w-5" />} />
+        <StatCard title="Upcoming Bookings" value={upcomingBookings.length} accentColor="slate" icon={<CarFront className="h-5 w-5" />} />
+        <StatCard title="Total Earnings" value={formatINR(owner.totalEarnings, true)} accentColor="green" icon={<IndianRupee className="h-5 w-5" />} />
         <StatCard title="Pending Payout" value={formatINR(owner.pendingPayout)} accentColor="amber" icon={<Wallet className="h-5 w-5" />} />
       </div>
 
@@ -121,10 +137,13 @@ export const OwnerOverviewPage: React.FC = () => {
 };
 
 export const OwnerVehiclesPage: React.FC = () => {
-  const { vehicles, owners, branches, addVehicle, archiveVehicle, updateVehicle } = useMockRepository();
-  const owner = owners[0];
+  const { vehicles, owners, branches, addVehicle, updateVehicle } = useMockRepository();
+  const userEmail = useAppStore((s) => s.currentUser?.email);
+  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
   const myVehicles = vehicles.filter((v) => v.ownerId === owner.id);
   const [addOpen, setAddOpen] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<Vehicle | null>(null);
+  const [archiving, setArchiving] = useState(false);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<VehicleCategory>('SUV');
   const [regNo, setRegNo] = useState('');
@@ -230,10 +249,7 @@ export const OwnerVehiclesPage: React.FC = () => {
             size="sm"
             variant="ghost"
             leftIcon={<Archive className="h-3.5 w-3.5" />}
-            onClick={() => {
-              archiveVehicle(v.id, !v.archived);
-              toast.info(v.archived ? 'Vehicle restored' : 'Vehicle archived');
-            }}
+            onClick={() => setArchiveTarget(v)}
           >
             {v.archived ? 'Restore' : 'Archive'}
           </Button>
@@ -305,6 +321,48 @@ export const OwnerVehiclesPage: React.FC = () => {
             <Button type="submit">Submit Vehicle</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(archiveTarget)}
+        onClose={() => !archiving && setArchiveTarget(null)}
+        title={archiveTarget?.archived ? 'Restore Vehicle' : 'Archive Vehicle'}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {archiveTarget?.archived
+              ? `Restore ${archiveTarget.name} to your active listings?`
+              : `Archive ${archiveTarget?.name}? It will be hidden from active listings while preserving all vehicle and booking history.`}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setArchiveTarget(null)} disabled={archiving}>
+              Cancel
+            </Button>
+            <Button
+              disabled={archiving}
+              onClick={async () => {
+                if (!archiveTarget) return;
+                setArchiving(true);
+                try {
+                  const nextArchived = !archiveTarget.archived;
+                  await ownerService.setVehicleArchived(owner.id, archiveTarget.id, nextArchived);
+                  toast.success(nextArchived ? 'Vehicle archived' : 'Vehicle restored');
+                  setArchiveTarget(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Failed to update vehicle');
+                } finally {
+                  setArchiving(false);
+                }
+              }}
+            >
+              {archiving
+                ? 'Processing...'
+                : archiveTarget?.archived
+                ? 'Confirm Restore'
+                : 'Confirm Archive'}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );
@@ -564,61 +622,12 @@ export const OwnerEarningsPage: React.FC = () => {
   );
 };
 
-export const OwnerProfilePage: React.FC = () => {
-  const { owners, vehicles, reviews, replyToReview, updateOwner } = useMockRepository();
-  const owner = owners[0];
-  const ownerVehicleIds = new Set(vehicles.filter((v) => v.ownerId === owner.id).map((v) => v.id));
-  const ownerReviews = reviews.filter((r) => ownerVehicleIds.has(r.vehicleId));
-  const [bizName, setBizName] = useState(owner.businessName);
-  const [gst, setGst] = useState(owner.gstNumber);
-
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Owner Business Profile & Customer Reviews" subtitle="Manage business KYC details and respond to renter reviews." />
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Card className="lg:col-span-5 space-y-4">
-          <div className="flex justify-between items-center">
-            <h2 className="text-base font-bold">Business Verification</h2>
-            <StatusBadge status={owner.verificationStatus} />
-          </div>
-          <Input label="Business Name" value={bizName} onChange={(e) => setBizName(e.target.value)} />
-          <Input label="GSTIN" value={gst} onChange={(e) => setGst(e.target.value)} />
-          <Input label="Settlement Bank" value={owner.bankAccountMasked} readOnly />
-          <Button onClick={() => { updateOwner(owner.id, { businessName: bizName, gstNumber: gst }); toast.success('Owner details saved'); }}>
-            Update Business Profile
-          </Button>
-        </Card>
-
-        <Card className="lg:col-span-7 space-y-4" data-testid="owner-reviews-panel">
-          <h2 className="text-base font-bold">Recent Customer Reviews ({ownerReviews.length})</h2>
-          <div className="space-y-3">
-            {ownerReviews.slice(0, 8).map((r) => (
-              <div key={r.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                <div className="flex flex-wrap justify-between gap-2 font-bold">
-                  <span>
-                    {r.vehicleName} • {r.customerName}
-                    {r.verifiedRental !== false ? ' (Verified)' : ''}
-                  </span>
-                  <span>{r.rating}★</span>
-                </div>
-                {r.title && <p className="font-semibold text-slate-900 dark:text-white">{r.title}</p>}
-                <p className="text-slate-600 dark:text-slate-300">{r.comment}</p>
-                <p className="text-[11px] text-slate-400">
-                  Submitted: {r.createdAt}
-                  {r.updatedAt ? ` • Updated: ${r.updatedAt}` : ''}
-                </p>
-                {r.ownerReply ? (
-                  <p className="text-[#2563EB] font-medium">Owner Reply: {r.ownerReply}</p>
-                ) : (
-                  <Button size="sm" variant="outline" onClick={() => { replyToReview(r.id, 'Thank you for riding with our fleet!'); toast.success('Reply posted'); }}>
-                    Post Thank-You Reply
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
-    </div>
-  );
-};
+export { OwnerProfilePage } from './OwnerProfilePage';
+export { OwnerOnboardingPage } from './OwnerOnboardingPage';
+export { OwnerDocumentsPage } from './OwnerDocumentsPage';
+export { OwnerVerificationStatusPage } from './OwnerVerificationStatusPage';
+export { OwnerVehicleCreatePage } from './OwnerVehicleCreatePage';
+export { OwnerVehicleEditPage } from './OwnerVehicleEditPage';
+export { OwnerVehicleImagesPage } from './OwnerVehicleImagesPage';
+export { OwnerVehicleInsurancePage } from './OwnerVehicleInsurancePage';
+export { OwnerVehicleApprovalPage } from './OwnerVehicleApprovalPage';

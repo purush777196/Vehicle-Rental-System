@@ -88,6 +88,9 @@ export interface Vehicle {
   transmission: TransmissionType;
   seatingCapacity: number;
   registrationNumber: string;
+  registrationDate?: string;
+  registrationState?: string;
+  registrationAuthority?: string;
   chassisNumber: string;
   color: string;
   mileageKmpl: number;
@@ -100,6 +103,9 @@ export interface Vehicle {
   ownerName: string;
   status: VehicleStatus;
   approvalStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
+  approvalSubmittedAt?: string;
+  approvalReviewedAt?: string;
+  approvalRejectionReason?: string;
   rating: number;
   reviewCount: number;
   totalTrips: number;
@@ -108,7 +114,9 @@ export interface Vehicle {
   pricing: VehiclePricing;
   insuranceProvider: string;
   insurancePolicyNumber: string;
+  insuranceStartDate?: string;
   insuranceExpiry: string;
+  insuranceDocumentName?: string;
   registrationExpiry: string;
   lastServiceDate: string;
   nextServiceDueKm: number;
@@ -137,6 +145,9 @@ export interface CustomerProfile {
   licencePreviewLabel: string;
   licenceBackLabel?: string;
   verificationStatus: VerificationStatus;
+  verificationSubmittedAt?: string;
+  verificationReviewedAt?: string;
+  verificationRejectionReason?: string;
   licenceRejectionReason?: string;
   licenceSubmittedAt?: string;
   emergencyContactName: string;
@@ -170,16 +181,67 @@ export interface DrivingLicenceSubmitPayload {
   backFile: File;
 }
 
+export type OwnerOnboardingStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+
+export interface OwnerOnboardingDocument {
+  id: string;
+  label: string;
+  required: boolean;
+  checked: boolean;
+  fileName?: string;
+}
+
+export interface OwnerOnboardingDraft {
+  currentStep: number;
+  status: OwnerOnboardingStatus;
+  submittedAt?: string;
+  name: string;
+  email: string;
+  phone: string;
+  businessName: string;
+  businessRegistrationNumber: string;
+  gstNumber: string;
+  businessAddress: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  documents: OwnerOnboardingDocument[];
+  declarationAccepted: boolean;
+}
+
+export type OwnerDocumentCategory = 'IDENTITY' | 'BUSINESS';
+export type OwnerDocumentStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface OwnerDocumentRecord {
+  id: string;
+  category: OwnerDocumentCategory;
+  documentType: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: string;
+  status: OwnerDocumentStatus;
+  rejectionReason?: string;
+}
+
 export interface VehicleOwner {
   id: string;
   name: string;
   businessName: string;
   email: string;
   phone: string;
+  profileImage?: string;
+  businessRegistrationNumber?: string;
+  businessAddress?: string;
   city: string;
+  state?: string;
+  pinCode?: string;
   gstNumber: string;
   panMasked: string;
   verificationStatus: VerificationStatus;
+  verificationSubmittedAt?: string;
+  verificationReviewedAt?: string;
+  verificationRejectionReason?: string;
   commissionRatePercent: number;
   totalEarnings: number;
   pendingPayout: number;
@@ -189,6 +251,21 @@ export interface VehicleOwner {
   joinedDate: string;
   status: 'ACTIVE' | 'SUSPENDED';
   bankAccountMasked: string;
+  onboarding?: OwnerOnboardingDraft;
+  documents?: OwnerDocumentRecord[];
+}
+
+export interface OwnerProfileUpdatePayload {
+  name: string;
+  email: string;
+  phone: string;
+  profileImage?: string;
+  businessName: string;
+  businessRegistrationNumber: string;
+  businessAddress: string;
+  city: string;
+  state: string;
+  pinCode: string;
 }
 
 export interface StaffMember {
@@ -415,6 +492,9 @@ export interface MaintenanceRecord {
   vehicleId: string;
   vehicleName: string;
   registrationNumber: string;
+  registrationDate?: string;
+  registrationState?: string;
+  registrationAuthority?: string;
   branchId: string;
   type: 'PREVENTIVE_SERVICE' | 'REPAIR' | 'BREAKDOWN' | 'TYRE_REPLACEMENT' | 'OIL_CHANGE' | 'BATTERY_REPLACEMENT' | 'INSPECTION';
   priority: MaintenancePriority;

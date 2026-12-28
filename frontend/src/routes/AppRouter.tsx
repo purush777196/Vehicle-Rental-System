@@ -48,6 +48,14 @@ const OwnerPricingPage = lazy(() => import('../dashboards/owner/OwnerPages').the
 const OwnerBookingsPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerBookingsPage })));
 const OwnerEarningsPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerEarningsPage })));
 const OwnerProfilePage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerProfilePage })));
+const OwnerOnboardingPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerOnboardingPage })));
+const OwnerDocumentsPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerDocumentsPage })));
+const OwnerVerificationStatusPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVerificationStatusPage })));
+const OwnerVehicleCreatePage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleCreatePage })));
+const OwnerVehicleEditPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleEditPage })));
+const OwnerVehicleImagesPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleImagesPage })));
+const OwnerVehicleInsurancePage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleInsurancePage })));
+const OwnerVehicleApprovalPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleApprovalPage })));
 
 const FleetOverviewPage = lazy(() => import('../dashboards/fleet/FleetPages').then((m) => ({ default: m.FleetOverviewPage })));
 const FleetInventoryPage = lazy(() => import('../dashboards/fleet/FleetPages').then((m) => ({ default: m.FleetInventoryPage })));
@@ -217,10 +225,18 @@ export const AppRoutes: React.FC = () => (
       >
         <Route index element={<OwnerOverviewPage />} />
         <Route path="vehicles" element={<OwnerVehiclesPage />} />
+        <Route path="vehicles/new" element={<OwnerVehicleCreatePage />} />
+        <Route path="vehicles/:vehicleId/edit" element={<OwnerVehicleEditPage />} />
+        <Route path="vehicles/:vehicleId/images" element={<OwnerVehicleImagesPage />} />
+        <Route path="vehicles/:vehicleId/insurance" element={<OwnerVehicleInsurancePage />} />
+        <Route path="vehicles/:vehicleId/approval" element={<OwnerVehicleApprovalPage />} />
         <Route path="pricing" element={<OwnerPricingPage />} />
         <Route path="bookings" element={<OwnerBookingsPage />} />
         <Route path="earnings" element={<OwnerEarningsPage />} />
         <Route path="profile" element={<OwnerProfilePage />} />
+        <Route path="onboarding" element={<OwnerOnboardingPage />} />
+        <Route path="documents" element={<OwnerDocumentsPage />} />
+        <Route path="verification" element={<OwnerVerificationStatusPage />} />
       </Route>
 
       {/* Dashboard 3: Fleet Manager */}

@@ -242,7 +242,7 @@ describe('Customer Vehicle Ratings and Review Management', () => {
         <OwnerProfilePage />
       </MemoryRouter>
     );
-    const ownerReviews = screen.getByTestId('owner-reviews-panel');
+    const ownerReviews = await screen.findByTestId('owner-reviews-panel');
     expect(within(ownerReviews).getByText('Updated review title')).toBeInTheDocument();
     await user.click(within(ownerReviews).getByRole('button', { name: /post thank-you reply/i }));
     expect(within(ownerReviews).getByText(/owner reply:/i)).toBeInTheDocument();
