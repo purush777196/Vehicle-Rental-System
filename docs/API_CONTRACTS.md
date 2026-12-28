@@ -170,6 +170,16 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - `PATCH /api/bookings/{id}/reschedule`: Accepts `{ approved, note }` restricted to authorized `BOOKING_MANAGER`, `OWNER`, or `SUPER_ADMIN` roles.
   - Revalidates vehicle availability inside a PostgreSQL transaction (`SELECT ... FOR UPDATE`) before applying approved schedule & price updates; if rejected, preserves original booking dates/charges and records the `REJECTED` outcome in `rescheduleHistory` + notifications.
 
+## Pending Backend Integration: Rental Extension (`POST` / `PATCH /api/bookings/{id}/extend`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot rental extension controller. Frontend `bookingService.requestExtension` and `bookingService.resolveExtension` target `/api/bookings/{id}/extend` when `VITE_USE_MOCK_API=false` and delegate to `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoints & Guarantees
+- `POST /api/bookings/{id}/extend`: Accepts `{ newReturnDate, reason }`.
+  - Enforces customer ownership, restricts extensions to `ACTIVE` bookings, prevents duplicate `PENDING` extension requests, calculates additional hours & incremental INR charges using server-side rates + GST, checks overlap against upcoming reservations, owner-blocked dates, and scheduled maintenance (`excluding {id}`), and preserves the original `returnDate` & `totalAmount` while recording `extensionHistory`.
+- `PATCH /api/bookings/{id}/extend`: Accepts `{ approved, note }` restricted to authorized `VEHICLE_OWNER` (of that vehicle), `BOOKING_MANAGER`, or `SUPER_ADMIN` roles.
+  - Revalidates availability (`SELECT ... FOR UPDATE`) before applying approved `returnDate` & additional charges, updates customer spend & notifications, or preserves the original booking if rejected.
+
 ## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.

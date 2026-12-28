@@ -190,9 +190,38 @@ export const BookingReservationsPage: React.FC = () => {
             {drawerBooking.extensionStatus === 'PENDING' && (
               <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 space-y-2 text-xs">
                 <p className="font-bold">Extension Requested to {formatDateTime(drawerBooking.extensionRequestedTo || '')}</p>
+                {drawerBooking.extensionRequest && (
+                  <p className="text-slate-600 dark:text-slate-300">
+                    Reason: {drawerBooking.extensionRequest.reason} • Additional: +{formatINR(drawerBooking.extensionRequest.additionalAmount)}
+                  </p>
+                )}
                 <div className="flex gap-2">
-                  <Button size="sm" variant="success" onClick={() => { resolveExtensionRequest(drawerBooking.id, true, 'Booking Manager'); toast.success('Extension approved'); setDrawerBooking(null); }}>Approve</Button>
-                  <Button size="sm" variant="danger" onClick={() => { resolveExtensionRequest(drawerBooking.id, false, 'Booking Manager'); toast.info('Extension rejected'); setDrawerBooking(null); }}>Decline</Button>
+                  <Button
+                    size="sm"
+                    variant="success"
+                    onClick={() => {
+                      const res = resolveExtensionRequest(drawerBooking.id, true, currentUser?.name || 'Booking Manager');
+                      if (res.ok) {
+                        toast.success('Extension approved');
+                        setDrawerBooking(null);
+                      } else {
+                        toast.error(res.error);
+                      }
+                    }}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      resolveExtensionRequest(drawerBooking.id, false, currentUser?.name || 'Booking Manager');
+                      toast.info('Extension rejected');
+                      setDrawerBooking(null);
+                    }}
+                  >
+                    Decline
+                  </Button>
                 </div>
               </div>
             )}
@@ -243,7 +272,7 @@ export const BookingReservationsPage: React.FC = () => {
 };
 
 export const BookingScheduleWaitlistPage: React.FC = () => {
-  const { bookings, resolveRescheduleRequest } = useMockRepository();
+  const { bookings, resolveRescheduleRequest, resolveExtensionRequest } = useMockRepository();
   const waitlisted = bookings.filter((b) => b.waitlisted);
   const extensions = bookings.filter((b) => b.extensionStatus === 'PENDING');
   const reschedules = bookings.filter((b) => b.rescheduleRequest?.status === 'PENDING');
@@ -299,9 +328,35 @@ export const BookingScheduleWaitlistPage: React.FC = () => {
         <Card className="space-y-3">
           <h2 className="text-base font-bold">Pending Extensions ({extensions.length})</h2>
           {extensions.map((e) => (
-            <div key={e.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs">
+            <div key={e.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs space-y-2">
               <p className="font-bold">{e.referenceCode} • {e.customerName}</p>
-              <p className="text-slate-500">New return: {formatDateTime(e.extensionRequestedTo || '')}</p>
+              <p className="text-slate-500">
+                New return: {formatDateTime(e.extensionRequestedTo || '')}
+                {e.extensionRequest ? ` (+${formatINR(e.extensionRequest.additionalAmount)})` : ''}
+              </p>
+              <div className="flex gap-1.5">
+                <Button
+                  size="sm"
+                  variant="success"
+                  onClick={() => {
+                    const res = resolveExtensionRequest(e.id, true, 'Booking Manager');
+                    if (res.ok) toast.success(`Extension approved for ${e.referenceCode}`);
+                    else toast.error(res.error);
+                  }}
+                >
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => {
+                    resolveExtensionRequest(e.id, false, 'Booking Manager');
+                    toast.info(`Extension rejected for ${e.referenceCode}`);
+                  }}
+                >
+                  Reject
+                </Button>
+              </div>
             </div>
           ))}
         </Card>

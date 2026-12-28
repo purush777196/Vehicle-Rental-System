@@ -24,7 +24,7 @@ import { Input } from '../../components/ui/Input';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { getVehicleGalleryImages } from '../../utils/vehicleImages';
-import { formatDate, formatINR } from '../../utils/formatters';
+import { formatDate, formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
 const OWNER_CHART_DATA = [
@@ -422,10 +422,13 @@ export const OwnerPricingPage: React.FC = () => {
 };
 
 export const OwnerBookingsPage: React.FC = () => {
-  const { bookings, owners, transitionBookingStatus } = useMockRepository();
+  const { bookings, owners, transitionBookingStatus, resolveExtensionRequest } = useMockRepository();
   const currentUser = useAppStore((s) => s.currentUser);
   const owner = owners[0];
   const myBookings = bookings.filter((b) => b.ownerId === owner.id);
+  const pendingExtensions = myBookings.filter(
+    (b) => b.extensionStatus === 'PENDING' || b.extensionRequest?.status === 'PENDING'
+  );
 
   const columns: ColumnDef<Booking>[] = [
     { key: 'ref', header: 'Ref', render: (b) => <span className="font-mono text-xs font-bold text-[#2563EB]">{b.referenceCode}</span> },
@@ -456,6 +459,64 @@ export const OwnerBookingsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader title="Booking Requests & Active Monitoring" subtitle="Review incoming reservations and monitor ongoing rentals." />
+      {pendingExtensions.length > 0 && (
+        <Card className="space-y-3" data-testid="owner-pending-extensions">
+          <h2 className="text-base font-bold">
+            Pending Rental Extensions ({pendingExtensions.length})
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pendingExtensions.map((b) => (
+              <div
+                key={b.id}
+                className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 text-xs space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">
+                    {b.referenceCode} • {b.vehicleName}
+                  </span>
+                  <StatusBadge status="PENDING" />
+                </div>
+                <p className="text-slate-600 dark:text-slate-300">
+                  Requested Return:{' '}
+                  <strong>
+                    {formatDateTime(b.extensionRequest?.requestedReturnDate || b.extensionRequestedTo || '')}
+                  </strong>
+                  {b.extensionRequest
+                    ? ` (+${formatINR(b.extensionRequest.additionalAmount)})`
+                    : ''}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="success"
+                    onClick={() => {
+                      const res = resolveExtensionRequest(
+                        b.id,
+                        true,
+                        currentUser?.name || owner.name
+                      );
+                      if (res.ok) toast.success(`Extension approved for ${b.referenceCode}`);
+                      else toast.error(res.error);
+                    }}
+                  >
+                    Approve Extension
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      resolveExtensionRequest(b.id, false, currentUser?.name || owner.name);
+                      toast.info(`Extension declined for ${b.referenceCode}`);
+                    }}
+                  >
+                    Decline Extension
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       <DataTable data={myBookings} columns={columns} keyExtractor={(b) => b.id} searchKeys={(b) => `${b.referenceCode} ${b.vehicleName} ${b.customerName}`} />
     </div>
   );
