@@ -111,7 +111,9 @@ export interface Vehicle {
   pricing: VehiclePricing;
   insuranceProvider: string;
   insurancePolicyNumber: string;
+  insuranceStartDate?: string;
   insuranceExpiry: string;
+  insuranceDocumentName?: string;
   registrationExpiry: string;
   lastServiceDate: string;
   nextServiceDueKm: number;
