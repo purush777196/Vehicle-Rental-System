@@ -1,6 +1,8 @@
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
 import type {
+  OwnerDocumentCategory,
+  OwnerDocumentRecord,
   OwnerOnboardingDraft,
   OwnerProfileUpdatePayload,
   Vehicle,
@@ -123,6 +125,79 @@ export const ownerService = {
       onboarding: submittedDraft,
     });
     return submittedDraft;
+  },
+
+  async getOwnerDocuments(ownerId?: string): Promise<{ owner: VehicleOwner; documents: OwnerDocumentRecord[] } | null> {
+    if (!ENV.USE_MOCK_API) {
+      const endpoint = ownerId ? `/owners/${ownerId}/documents` : '/owners/me/documents';
+      const { data } = await apiClient.get<OwnerDocumentRecord[]>(endpoint);
+      const owner = await this.getOwnerProfile(ownerId);
+      if (!owner) return null;
+      return { owner, documents: data };
+    }
+    const owner = await this.getOwnerProfile(ownerId);
+    if (!owner) return null;
+    return { owner, documents: owner.documents ?? [] };
+  },
+
+  async uploadOwnerDocument(
+    ownerId: string,
+    payload: {
+      category: OwnerDocumentCategory;
+      documentType: string;
+      file: File;
+      replaceDocId?: string;
+    }
+  ): Promise<OwnerDocumentRecord> {
+    if (!ENV.USE_MOCK_API) {
+      const formData = new FormData();
+      formData.append('category', payload.category);
+      formData.append('documentType', payload.documentType);
+      formData.append('file', payload.file);
+      const url = payload.replaceDocId
+        ? `/owners/${ownerId}/documents/${payload.replaceDocId}`
+        : `/owners/${ownerId}/documents`;
+      const { data } = await apiClient.post<OwnerDocumentRecord>(url, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return data;
+    }
+
+    const repo = useMockRepository.getState();
+    const owner = repo.owners.find((o) => o.id === ownerId);
+    if (!owner) throw new Error('Owner not found');
+
+    // Store metadata only (never persist raw identity document bytes in localStorage)
+    const record: OwnerDocumentRecord = {
+      id: payload.replaceDocId || `doc-${Date.now()}`,
+      category: payload.category,
+      documentType: payload.documentType,
+      fileName: payload.file.name,
+      mimeType: payload.file.type || 'application/octet-stream',
+      fileSize: payload.file.size,
+      uploadedAt: new Date().toISOString(),
+      status: 'PENDING',
+    };
+
+    const existing = owner.documents ?? [];
+    const nextDocs = payload.replaceDocId
+      ? existing.map((d) => (d.id === payload.replaceDocId ? record : d))
+      : [record, ...existing];
+
+    repo.updateOwner(ownerId, { documents: nextDocs });
+    return record;
+  },
+
+  async removeOwnerDocument(ownerId: string, docId: string): Promise<void> {
+    if (!ENV.USE_MOCK_API) {
+      await apiClient.delete(`/owners/${ownerId}/documents/${docId}`);
+      return;
+    }
+    const repo = useMockRepository.getState();
+    const owner = repo.owners.find((o) => o.id === ownerId);
+    if (!owner) throw new Error('Owner not found');
+    const nextDocs = (owner.documents ?? []).filter((d) => d.id !== docId);
+    repo.updateOwner(ownerId, { documents: nextDocs });
   },
 
   async getOwnerVehicles(ownerId: string): Promise<Vehicle[]> {

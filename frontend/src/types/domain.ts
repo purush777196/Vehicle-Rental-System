@@ -198,6 +198,21 @@ export interface OwnerOnboardingDraft {
   declarationAccepted: boolean;
 }
 
+export type OwnerDocumentCategory = 'IDENTITY' | 'BUSINESS';
+export type OwnerDocumentStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface OwnerDocumentRecord {
+  id: string;
+  category: OwnerDocumentCategory;
+  documentType: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: string;
+  status: OwnerDocumentStatus;
+  rejectionReason?: string;
+}
+
 export interface VehicleOwner {
   id: string;
   name: string;
@@ -223,6 +238,7 @@ export interface VehicleOwner {
   status: 'ACTIVE' | 'SUSPENDED';
   bankAccountMasked: string;
   onboarding?: OwnerOnboardingDraft;
+  documents?: OwnerDocumentRecord[];
 }
 
 export interface OwnerProfileUpdatePayload {

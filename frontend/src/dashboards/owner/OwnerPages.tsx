@@ -494,3 +494,4 @@ export const OwnerEarningsPage: React.FC = () => {
 
 export { OwnerProfilePage } from './OwnerProfilePage';
 export { OwnerOnboardingPage } from './OwnerOnboardingPage';
+export { OwnerDocumentsPage } from './OwnerDocumentsPage';
