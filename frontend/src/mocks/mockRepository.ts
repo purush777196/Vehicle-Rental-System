@@ -13,6 +13,7 @@ import type {
   CustomerInvoice,
   CustomerNotificationPreferences,
   CustomerProfile,
+  CustomerTicketCreatePayload,
   FaqItem,
   FleetTransferRequest,
   InspectionRecord,
@@ -200,6 +201,22 @@ export interface MockRepositoryState {
 
   // Support actions
   addTicket: (ticket: SupportTicket) => void;
+  createCustomerTicket: (params: {
+    customerId: string;
+    customerName: string;
+    payload: CustomerTicketCreatePayload;
+  }) => { ok: boolean; ticket?: SupportTicket; error?: string };
+  replyToCustomerTicket: (params: {
+    ticketId: string;
+    customerId: string;
+    customerName: string;
+    message: string;
+  }) => { ok: boolean; ticket?: SupportTicket; error?: string };
+  closeCustomerTicket: (params: {
+    ticketId: string;
+    customerId: string;
+    customerName: string;
+  }) => { ok: boolean; ticket?: SupportTicket; error?: string };
   updateTicketStatus: (ticketId: string, status: TicketStatus) => void;
   addTicketMessage: (ticketId: string, senderName: string, senderRole: 'CUSTOMER' | 'SUPPORT' | 'INTERNAL_NOTE', message: string) => void;
 
@@ -1413,6 +1430,190 @@ export const useMockRepository = create<MockRepositoryState>()(
         }),
 
       addTicket: (ticket) => set((state) => ({ tickets: [ticket, ...state.tickets] })),
+
+      createCustomerTicket: ({ customerId, customerName, payload }) => {
+        const subject = payload.subject.trim();
+        const description = payload.description.trim();
+        if (subject.length < 5 || subject.length > 120) {
+          return { ok: false, error: 'Subject must be between 5 and 120 characters.' };
+        }
+        if (description.length < 15 || description.length > 1000) {
+          return { ok: false, error: 'Description must be between 15 and 1000 characters.' };
+        }
+
+        const state = get();
+        if (payload.bookingRef) {
+          const ownedBooking = state.bookings.find(
+            (b) => b.referenceCode === payload.bookingRef && b.customerId === customerId
+          );
+          if (!ownedBooking) {
+            return { ok: false, error: 'Selected booking does not belong to your account.' };
+          }
+        }
+
+        // Generate guaranteed unique ticket reference
+        const existingNumbers = new Set(state.tickets.map((t) => t.ticketNumber));
+        let ticketNumber = '';
+        let suffix = 8100 + state.tickets.length;
+        do {
+          ticketNumber = `TKT-${suffix}`;
+          suffix += 1;
+        } while (existingNumbers.has(ticketNumber));
+
+        const nowIso = new Date().toISOString();
+        const slaHours = payload.priority === 'HIGH' ? 12 : payload.priority === 'MEDIUM' ? 24 : 48;
+        const slaDueAt = new Date(Date.now() + slaHours * 3600 * 1000).toISOString();
+
+        const ticket: SupportTicket = {
+          id: `tkt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          ticketNumber,
+          customerId,
+          customerName,
+          bookingRef: payload.bookingRef || undefined,
+          category: payload.category,
+          priority: payload.priority,
+          status: 'OPEN',
+          assignedTo: 'Meera Joshi',
+          subject,
+          description,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          slaDueAt,
+          messages: [
+            {
+              id: `msg-${Date.now()}`,
+              senderName: customerName,
+              senderRole: 'CUSTOMER',
+              message: description,
+              timestamp: nowIso,
+            },
+          ],
+        };
+
+        set((prev) => ({
+          tickets: [ticket, ...prev.tickets],
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              title: 'Support Ticket Submitted',
+              message: `Ticket ${ticketNumber} (${subject}) has been created and assigned to Support.`,
+              category: 'SUPPORT',
+              targetRole: 'CUSTOMER',
+              customerId,
+              read: false,
+              createdAt: nowIso,
+              actionPath: '/customer/support',
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: customerName,
+              actorRole: 'CUSTOMER',
+              action: 'TICKET_CREATED',
+              entityType: 'SupportTicket',
+              entityId: ticketNumber,
+              timestamp: nowIso,
+              details: `${payload.category} • Priority: ${payload.priority}`,
+            },
+            ...prev.auditLogs,
+          ],
+        }));
+
+        return { ok: true, ticket };
+      },
+
+      replyToCustomerTicket: ({ ticketId, customerId, customerName, message }) => {
+        const trimmed = message.trim();
+        if (!trimmed) {
+          return { ok: false, error: 'Please enter a reply message.' };
+        }
+        const ticket = get().tickets.find((t) => t.id === ticketId);
+        if (!ticket) {
+          return { ok: false, error: 'Support ticket not found.' };
+        }
+        if (ticket.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to reply to this ticket.' };
+        }
+        if (ticket.status === 'CLOSED') {
+          return { ok: false, error: 'Closed tickets cannot accept new replies.' };
+        }
+
+        const nowIso = new Date().toISOString();
+        const updatedTicket: SupportTicket = {
+          ...ticket,
+          updatedAt: nowIso,
+          messages: [
+            ...ticket.messages,
+            {
+              id: `msg-${Date.now()}`,
+              senderName: customerName,
+              senderRole: 'CUSTOMER',
+              message: trimmed,
+              timestamp: nowIso,
+            },
+          ],
+        };
+
+        set((prev) => ({
+          tickets: prev.tickets.map((t) => (t.id === ticketId ? updatedTicket : t)),
+        }));
+
+        return { ok: true, ticket: updatedTicket };
+      },
+
+      closeCustomerTicket: ({ ticketId, customerId, customerName }) => {
+        const ticket = get().tickets.find((t) => t.id === ticketId);
+        if (!ticket) {
+          return { ok: false, error: 'Support ticket not found.' };
+        }
+        if (ticket.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to close this ticket.' };
+        }
+        if (ticket.status !== 'RESOLVED') {
+          return {
+            ok: false,
+            error: `Only RESOLVED tickets can be closed by the customer. Current status is ${ticket.status}.`,
+          };
+        }
+
+        const nowIso = new Date().toISOString();
+        const updatedTicket: SupportTicket = {
+          ...ticket,
+          status: 'CLOSED',
+          updatedAt: nowIso,
+          messages: [
+            ...ticket.messages,
+            {
+              id: `msg-${Date.now()}`,
+              senderName: customerName,
+              senderRole: 'CUSTOMER',
+              message: 'Customer confirmed resolution and closed this ticket.',
+              timestamp: nowIso,
+            },
+          ],
+        };
+
+        set((prev) => ({
+          tickets: prev.tickets.map((t) => (t.id === ticketId ? updatedTicket : t)),
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: customerName,
+              actorRole: 'CUSTOMER',
+              action: 'TICKET_CLOSED',
+              entityType: 'SupportTicket',
+              entityId: ticket.ticketNumber,
+              timestamp: nowIso,
+              details: 'Customer closed resolved ticket',
+            },
+            ...prev.auditLogs,
+          ],
+        }));
+
+        return { ok: true, ticket: updatedTicket };
+      },
 
       updateTicketStatus: (ticketId, status) =>
         set((state) => ({

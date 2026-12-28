@@ -519,45 +519,112 @@ const TICKET_CATEGORIES: TicketCategory[] = [
 const TICKET_STATUSES: TicketStatus[] = ['OPEN', 'IN_PROGRESS', 'PENDING_CUSTOMER', 'ESCALATED', 'RESOLVED', 'CLOSED'];
 const TICKET_PRIORITIES: TicketPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 
-export const SEED_TICKETS: SupportTicket[] = Array.from({ length: 25 }, (_, idx) => {
-  const cust = SEED_CUSTOMERS[idx % SEED_CUSTOMERS.length];
-  const bkg = SEED_BOOKINGS[idx % SEED_BOOKINGS.length];
-  const cat = TICKET_CATEGORIES[idx % TICKET_CATEGORIES.length];
-  const status = TICKET_STATUSES[idx % TICKET_STATUSES.length];
-  return {
-    id: `tkt-${String(idx + 1).padStart(3, '0')}`,
-    ticketNumber: `TKT-${8001 + idx}`,
-    customerId: cust.id,
-    customerName: cust.name,
-    bookingRef: bkg.referenceCode,
-    category: cat,
-    priority: cat === 'ROADSIDE_ASSISTANCE' ? 'URGENT' : TICKET_PRIORITIES[idx % TICKET_PRIORITIES.length],
-    status,
-    assignedTo: idx % 2 === 0 ? 'Meera Joshi' : 'Deepika Nair',
-    subject: `${cat.replace('_', ' ')} assistance for ${bkg.referenceCode}`,
-    description: `Customer ${cust.name} requested support regarding ${cat.toLowerCase().replace('_', ' ')} on ${bkg.vehicleName}.`,
-    createdAt: `2026-12-${String(1 + (idx % 17)).padStart(2, '0')}T10:30:00.000Z`,
-    updatedAt: '2026-12-18T08:00:00.000Z',
-    slaDueAt: '2026-12-19T18:00:00.000Z',
-    satisfactionRating: status === 'RESOLVED' || status === 'CLOSED' ? 4 + (idx % 2) : undefined,
+export const SEED_TICKETS: SupportTicket[] = [
+  {
+    id: 'tkt-cust-001',
+    ticketNumber: 'TKT-8098',
+    customerId: 'cust-01',
+    customerName: 'Aarav Sharma',
+    bookingRef: SEED_BOOKINGS[0].referenceCode,
+    category: 'PAYMENT',
+    priority: 'HIGH',
+    status: 'IN_PROGRESS',
+    assignedTo: 'Meera Joshi',
+    subject: `GST invoice billing query for ${SEED_BOOKINGS[0].referenceCode}`,
+    description: 'Please confirm if corporate GSTIN can be reflected on the invoice for this booking.',
+    createdAt: '2026-12-26T09:15:00.000Z',
+    updatedAt: '2026-12-27T14:20:00.000Z',
+    slaDueAt: '2026-12-28T18:00:00.000Z',
     messages: [
       {
-        id: `msg-${idx}-1`,
-        senderName: cust.name,
+        id: 'msg-c1-1',
+        senderName: 'Aarav Sharma',
         senderRole: 'CUSTOMER',
-        message: `Hi team, could you please check my request for booking ${bkg.referenceCode}?`,
-        timestamp: '2026-12-17T11:00:00.000Z',
+        message: 'Please confirm if corporate GSTIN can be reflected on the invoice for this booking.',
+        timestamp: '2026-12-26T09:15:00.000Z',
       },
       {
-        id: `msg-${idx}-2`,
+        id: 'msg-c1-2',
         senderName: 'Meera Joshi',
         senderRole: 'SUPPORT',
-        message: 'We are reviewing your details and will update you shortly.',
-        timestamp: '2026-12-17T11:22:00.000Z',
+        message: 'Hi Aarav, our finance desk is verifying your GSTIN update and will upload the revised PDF shortly.',
+        timestamp: '2026-12-27T14:20:00.000Z',
       },
     ],
-  };
-});
+  },
+  {
+    id: 'tkt-cust-002',
+    ticketNumber: 'TKT-8099',
+    customerId: 'cust-01',
+    customerName: 'Aarav Sharma',
+    bookingRef: SEED_BOOKINGS[3].referenceCode,
+    category: 'VEHICLE',
+    priority: 'MEDIUM',
+    status: 'RESOLVED',
+    assignedTo: 'Deepika Nair',
+    subject: `FASTag balance verification on ${SEED_BOOKINGS[3].vehicleName}`,
+    description: 'The FASTag lane at the airport toll plaza showed low balance during pickup.',
+    createdAt: '2026-12-22T11:00:00.000Z',
+    updatedAt: '2026-12-23T16:40:00.000Z',
+    slaDueAt: '2026-12-24T18:00:00.000Z',
+    satisfactionRating: 5,
+    messages: [
+      {
+        id: 'msg-c2-1',
+        senderName: 'Aarav Sharma',
+        senderRole: 'CUSTOMER',
+        message: 'The FASTag lane at the airport toll plaza showed low balance during pickup.',
+        timestamp: '2026-12-22T11:00:00.000Z',
+      },
+      {
+        id: 'msg-c2-2',
+        senderName: 'Deepika Nair',
+        senderRole: 'SUPPORT',
+        message: 'We have recharged the FASTag wallet and reimbursed the ₹180 toll fee to your booking ledger.',
+        timestamp: '2026-12-23T16:40:00.000Z',
+      },
+    ],
+  },
+  ...Array.from({ length: 25 }, (_, idx) => {
+    const cust = SEED_CUSTOMERS[idx % SEED_CUSTOMERS.length];
+    const bkg = SEED_BOOKINGS[idx % SEED_BOOKINGS.length];
+    const cat = TICKET_CATEGORIES[idx % TICKET_CATEGORIES.length];
+    const status = TICKET_STATUSES[idx % TICKET_STATUSES.length];
+    return {
+      id: `tkt-${String(idx + 1).padStart(3, '0')}`,
+      ticketNumber: `TKT-${8001 + idx}`,
+      customerId: cust.id,
+      customerName: cust.name,
+      bookingRef: bkg.referenceCode,
+      category: cat,
+      priority: cat === 'ROADSIDE_ASSISTANCE' ? 'URGENT' : TICKET_PRIORITIES[idx % TICKET_PRIORITIES.length],
+      status,
+      assignedTo: idx % 2 === 0 ? 'Meera Joshi' : 'Deepika Nair',
+      subject: `${cat.replace('_', ' ')} assistance for ${bkg.referenceCode}`,
+      description: `Customer ${cust.name} requested support regarding ${cat.toLowerCase().replace('_', ' ')} on ${bkg.vehicleName}.`,
+      createdAt: `2026-12-${String(1 + (idx % 17)).padStart(2, '0')}T10:30:00.000Z`,
+      updatedAt: '2026-12-18T08:00:00.000Z',
+      slaDueAt: '2026-12-19T18:00:00.000Z',
+      satisfactionRating: status === 'RESOLVED' || status === 'CLOSED' ? 4 + (idx % 2) : undefined,
+      messages: [
+        {
+          id: `msg-${idx}-1`,
+          senderName: cust.name,
+          senderRole: 'CUSTOMER' as const,
+          message: `Hi team, could you please check my request for booking ${bkg.referenceCode}?`,
+          timestamp: '2026-12-17T11:00:00.000Z',
+        },
+        {
+          id: `msg-${idx}-2`,
+          senderName: 'Meera Joshi',
+          senderRole: 'SUPPORT' as const,
+          message: 'We are reviewing your details and will update you shortly.',
+          timestamp: '2026-12-17T11:22:00.000Z',
+        },
+      ],
+    };
+  }),
+];
 
 export const SEED_REVIEWS: VehicleReview[] = SEED_VEHICLES.slice(0, 18).map((v, idx) => ({
   id: `rev-${String(idx + 1).padStart(3, '0')}`,
