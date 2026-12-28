@@ -23,6 +23,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Input';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import { FileUploadPreview } from '../../components/common/FileUploadPreview';
+import { BookingTrackingModal } from '../../components/common/BookingTrackingModal';
 import { getVehicleGalleryImages } from '../../utils/vehicleImages';
 import { formatDate, formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
@@ -424,6 +425,7 @@ export const OwnerPricingPage: React.FC = () => {
 export const OwnerBookingsPage: React.FC = () => {
   const { bookings, owners, transitionBookingStatus, resolveExtensionRequest } = useMockRepository();
   const currentUser = useAppStore((s) => s.currentUser);
+  const [trackBookingId, setTrackBookingId] = useState<string | null>(null);
   const owner = owners[0];
   const myBookings = bookings.filter((b) => b.ownerId === owner.id);
   const pendingExtensions = myBookings.filter(
@@ -440,19 +442,23 @@ export const OwnerBookingsPage: React.FC = () => {
     {
       key: 'act',
       header: 'Actions',
-      render: (b) =>
-        b.status === 'PENDING' ? (
-          <div className="flex gap-1.5">
-            <Button size="sm" variant="success" onClick={() => transitionBookingStatus(b.id, 'CONFIRMED', currentUser?.name || owner.name, 'Approved by owner')}>
-              Accept
-            </Button>
-            <Button size="sm" variant="danger" onClick={() => transitionBookingStatus(b.id, 'REJECTED', currentUser?.name || owner.name, 'Rejected by owner')}>
-              Reject
-            </Button>
-          </div>
-        ) : (
-          <span className="text-xs text-slate-400">—</span>
-        ),
+      render: (b) => (
+        <div className="flex flex-wrap gap-1.5">
+          {b.status === 'PENDING' && (
+            <>
+              <Button size="sm" variant="success" onClick={() => transitionBookingStatus(b.id, 'CONFIRMED', currentUser?.name || owner.name, 'Approved by owner')}>
+                Accept
+              </Button>
+              <Button size="sm" variant="danger" onClick={() => transitionBookingStatus(b.id, 'REJECTED', currentUser?.name || owner.name, 'Rejected by owner')}>
+                Reject
+              </Button>
+            </>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setTrackBookingId(b.id)}>
+            Track
+          </Button>
+        </div>
+      ),
     },
   ];
 
@@ -518,6 +524,11 @@ export const OwnerBookingsPage: React.FC = () => {
         </Card>
       )}
       <DataTable data={myBookings} columns={columns} keyExtractor={(b) => b.id} searchKeys={(b) => `${b.referenceCode} ${b.vehicleName} ${b.customerName}`} />
+      <BookingTrackingModal
+        bookingId={trackBookingId}
+        viewer={{ role: currentUser?.role || 'VEHICLE_OWNER' }}
+        onClose={() => setTrackBookingId(null)}
+      />
     </div>
   );
 };

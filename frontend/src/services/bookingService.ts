@@ -1,6 +1,6 @@
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
-import type { Booking, BookingStatus } from '../types/domain';
+import type { Booking, BookingStatus, BookingStatusEvent } from '../types/domain';
 import {
   calculateBookingPrice,
   type PriceCalculationInput,
@@ -79,6 +79,11 @@ export interface ExtendBookingResult {
   ok: boolean;
   booking?: Booking;
   error?: string;
+}
+
+export interface BookingTimelineResponse {
+  booking: Booking | null;
+  events: BookingStatusEvent[];
 }
 
 export function isCustomerBookingExtendable(
@@ -236,5 +241,27 @@ export const bookingService = {
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().resolveExtensionRequest(bookingId, approved, actor, note);
+  },
+
+  async getBookingTimeline(
+    bookingId: string,
+    viewer?: { customerId?: string; role?: string }
+  ): Promise<BookingTimelineResponse> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.get<BookingTimelineResponse>(
+        `/bookings/${bookingId}/timeline`
+      );
+      return data;
+    }
+
+    const booking =
+      useMockRepository.getState().bookings.find((b) => b.id === bookingId) || null;
+    if (!booking) {
+      return { booking: null, events: [] };
+    }
+    if (viewer?.role === 'CUSTOMER' && viewer.customerId && booking.customerId !== viewer.customerId) {
+      throw new Error('You are not authorized to view this booking timeline.');
+    }
+    return { booking, events: booking.timeline || [] };
   },
 };

@@ -13,6 +13,7 @@ import {
   startOfDay,
 } from 'date-fns';
 import {
+  Activity,
   AlertCircle,
   Calendar,
   CalendarClock,
@@ -52,6 +53,7 @@ import { BookingExtensionModal } from '../../components/common/BookingExtensionM
 import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
 import { BookingRescheduleModal } from '../../components/common/BookingRescheduleModal';
 import { BookingTimeline } from '../../components/common/BookingTimeline';
+import { BookingTrackingModal } from '../../components/common/BookingTrackingModal';
 import { InvoicePreviewModal } from '../../components/common/InvoicePreviewModal';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -146,6 +148,7 @@ export const CustomerBookingsPage: React.FC = () => {
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<Booking | null>(null);
   const [extendTarget, setExtendTarget] = useState<Booking | null>(null);
+  const [trackBookingId, setTrackBookingId] = useState<string | null>(null);
   const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
@@ -785,6 +788,15 @@ export const CustomerBookingsPage: React.FC = () => {
                         type="button"
                         size="sm"
                         variant="outline"
+                        leftIcon={<Activity className="h-3.5 w-3.5" />}
+                        onClick={() => setTrackBookingId(b.id)}
+                      >
+                        Track Booking
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
                         leftIcon={<Download className="h-3.5 w-3.5" />}
                         onClick={() => handleDownloadSummary(b)}
                       >
@@ -997,10 +1009,22 @@ export const CustomerBookingsPage: React.FC = () => {
 
             <div>
               <h3 className="text-xs font-bold uppercase text-slate-500 mb-3">Booking Status Timeline</h3>
-              <BookingTimeline events={selected.timeline} />
+              <BookingTimeline booking={selected} events={selected.timeline} />
             </div>
 
             <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Activity className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  const id = selected.id;
+                  setSelected(null);
+                  setTrackBookingId(id);
+                }}
+              >
+                Track Booking
+              </Button>
               {isCustomerBookingReschedulable(selected) && (
                 <Button
                   variant="outline"
@@ -1167,6 +1191,12 @@ export const CustomerBookingsPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <BookingTrackingModal
+        bookingId={trackBookingId}
+        viewer={{ customerId, role: currentUser?.role || 'CUSTOMER' }}
+        onClose={() => setTrackBookingId(null)}
+      />
 
       <BookingRescheduleModal
         booking={rescheduleTarget}
