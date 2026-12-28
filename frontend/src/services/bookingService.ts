@@ -27,6 +27,20 @@ export function generateUniqueBookingReference(existingRefs: Set<string>): strin
   return ref;
 }
 
+export interface CancelBookingPayload {
+  bookingId: string;
+  customerId: string;
+  actor: string;
+  reason: string;
+  remarks?: string;
+}
+
+export interface CancelBookingResult {
+  ok: boolean;
+  booking?: Booking;
+  error?: string;
+}
+
 export interface CreateBookingResult {
   ok: boolean;
   booking?: Booking;
@@ -106,5 +120,16 @@ export const bookingService = {
       return { ok: true };
     }
     return useMockRepository.getState().transitionBookingStatus(bookingId, nextStatus, actor, note);
+  },
+
+  async cancelBooking(payload: CancelBookingPayload): Promise<CancelBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<Booking>(`/bookings/${payload.bookingId}/cancel`, {
+        reason: payload.reason,
+        remarks: payload.remarks,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().cancelBooking(payload);
   },
 };

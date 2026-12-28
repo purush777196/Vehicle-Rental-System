@@ -41,6 +41,11 @@ import {
   SEED_TRANSFERS,
   SEED_VEHICLES,
 } from './seedData';
+import {
+  calculateCancellationBreakdown,
+  isCustomerBookingCancellable,
+} from '../utils/cancellationPolicy';
+import { formatINR } from '../utils/formatters';
 
 /**
  * Validated booking lifecycle transitions.
@@ -101,6 +106,13 @@ export interface MockRepositoryState {
   // Booking & Operations actions
   checkVehicleAvailability: (vehicleId: string, pickupIso: string, returnIso: string, excludeBookingId?: string) => { available: boolean; conflictRef?: string };
   createBooking: (booking: Booking) => { ok: boolean; error?: string };
+  cancelBooking: (params: {
+    bookingId: string;
+    customerId: string;
+    actor: string;
+    reason: string;
+    remarks?: string;
+  }) => { ok: boolean; booking?: Booking; error?: string };
   transitionBookingStatus: (bookingId: string, nextStatus: BookingStatus, actor: string, note: string) => { ok: boolean; error?: string };
   requestBookingExtension: (bookingId: string, newReturnIso: string) => void;
   resolveExtensionRequest: (bookingId: string, approved: boolean, actor: string) => void;
@@ -312,6 +324,95 @@ export const useMockRepository = create<MockRepositoryState>()(
           ],
         }));
         return { ok: true };
+      },
+
+      cancelBooking: ({ bookingId, customerId, actor, reason, remarks }) => {
+        const booking = get().bookings.find((b) => b.id === bookingId);
+        if (!booking) return { ok: false, error: 'Booking not found.' };
+        if (booking.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to cancel this booking.' };
+        }
+        if (booking.status === 'CANCELLED') {
+          return { ok: false, error: 'This booking has already been cancelled.' };
+        }
+        if (!isCustomerBookingCancellable(booking)) {
+          return {
+            ok: false,
+            error: `Bookings in ${booking.status} status cannot be cancelled. Only PENDING or CONFIRMED bookings are eligible.`,
+          };
+        }
+        if (!reason.trim()) {
+          return { ok: false, error: 'Please select a cancellation reason.' };
+        }
+
+        const breakdown = calculateCancellationBreakdown(booking);
+        const now = new Date().toISOString();
+        const trimmedRemarks = remarks?.trim() || undefined;
+        const noteText = trimmedRemarks ? `${reason.trim()} — ${trimmedRemarks}` : reason.trim();
+
+        const updatedBooking: Booking = {
+          ...booking,
+          status: 'CANCELLED',
+          paymentStatus: booking.paymentStatus === 'PAID' ? 'REFUNDED' : booking.paymentStatus,
+          cancellationReason: reason.trim(),
+          cancellationRemarks: trimmedRemarks,
+          cancelledAt: now,
+          cancellationFeeAmount: breakdown.cancellationFee,
+          refundAmount: breakdown.estimatedRefund,
+          timeline: [
+            ...booking.timeline,
+            {
+              status: 'CANCELLED',
+              timestamp: now,
+              actor,
+              note: `Cancelled (${noteText}). Refund estimate: ${formatINR(breakdown.estimatedRefund)}.`,
+            },
+          ],
+        };
+
+        set((state) => ({
+          bookings: state.bookings.map((b) => (b.id === bookingId ? updatedBooking : b)),
+          customers: state.customers.map((c) =>
+            c.id === booking.customerId
+              ? {
+                  ...c,
+                  totalSpend: Math.max(0, c.totalSpend - breakdown.estimatedRefund),
+                }
+              : c
+          ),
+          vehicles: state.vehicles.map((v) =>
+            v.id === booking.vehicleId && v.status === 'RESERVED'
+              ? { ...v, status: 'AVAILABLE' }
+              : v
+          ),
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              title: 'Booking Cancelled',
+              message: `${booking.referenceCode} for ${booking.vehicleName} was cancelled (${reason.trim()}). Estimated refund: ${formatINR(breakdown.estimatedRefund)}.`,
+              category: 'BOOKING',
+              targetRole: 'ALL',
+              read: false,
+              createdAt: now,
+            },
+            ...state.notifications,
+          ],
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: actor,
+              actorRole: 'CUSTOMER',
+              action: 'BOOKING_CANCELLED',
+              entityType: 'Booking',
+              entityId: booking.referenceCode,
+              timestamp: now,
+              details: noteText,
+            },
+            ...state.auditLogs,
+          ],
+        }));
+
+        return { ok: true, booking: updatedBooking };
       },
 
       transitionBookingStatus: (bookingId, nextStatus, actor, note) => {
