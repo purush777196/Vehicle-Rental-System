@@ -155,4 +155,29 @@ describe('groupPickupsByDate & OperationsPickupsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
     expect(screen.getByText('No pickups scheduled for the selected filter.')).toBeInTheDocument();
   });
+
+  it('supports case-insensitive booking reference lookup, no-match empty state, and clearing search', () => {
+    useMockRepository.setState({
+      bookings: [
+        makeBooking({ id: '1', referenceCode: 'DS-1001', vehicleName: 'Hyundai Creta', status: 'CONFIRMED' }),
+        makeBooking({ id: '2', referenceCode: 'DS-2002', vehicleName: 'Tata Nexon', status: 'READY_FOR_PICKUP' }),
+      ],
+      vehicles: [],
+    });
+
+    render(<OperationsPickupsPage />);
+
+    const searchInput = screen.getByLabelText('Booking Reference Lookup');
+    fireEvent.change(searchInput, { target: { value: 'ds-2002' } });
+
+    expect(screen.getByText(/DS-2002 • Tata Nexon/)).toBeInTheDocument();
+    expect(screen.queryByText(/DS-1001 • Hyundai Creta/)).not.toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: 'DS-9999' } });
+    expect(screen.getByText('No pickup bookings match reference "DS-9999".')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Search' }));
+    expect(screen.getByText(/DS-1001 • Hyundai Creta/)).toBeInTheDocument();
+    expect(screen.getByText(/DS-2002 • Tata Nexon/)).toBeInTheDocument();
+  });
 });
