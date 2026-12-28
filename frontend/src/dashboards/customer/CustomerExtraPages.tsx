@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileText, MessageSquarePlus } from 'lucide-react';
+import { MessageSquarePlus } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -7,80 +7,11 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Input } from '../../components/ui/Input';
-import { InvoicePreviewModal } from '../../components/common/InvoicePreviewModal';
-import type { Booking } from '../../types/domain';
-import { formatDate, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
 export { CustomerBrowsePage } from './CustomerBrowsePage';
 export { CustomerFavoritesPage } from './CustomerFavoritesPage';
-
-export const CustomerPaymentsPage: React.FC = () => {
-  const { payments, bookings } = useMockRepository();
-  const myPayments = payments.filter((p) => p.customerId === 'cust-01' || p.customerId === 'cust-02');
-  const refunds = myPayments.filter((p) => p.type === 'REFUND');
-  const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Payments, Invoices & Refund Tracking"
-        subtitle="Simulated payment history and downloadable GST tax invoices."
-      />
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <Card className="lg:col-span-2 space-y-4">
-          <h2 className="text-base font-bold">Payment History</h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {myPayments.map((p) => {
-              const linked = bookings.find((b) => b.id === p.bookingId);
-              return (
-                <div key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
-                  <div>
-                    <p className="font-bold">{p.invoiceNumber} • {p.type.replace(/_/g, ' ')}</p>
-                    <p className="text-xs text-slate-500">Ref: {p.bookingRef} • {formatDate(p.createdAt)} • {p.method}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold tabular-nums">{formatINR(p.amount)}</span>
-                    <StatusBadge status={p.status} />
-                    {linked && (
-                      <Button size="sm" variant="ghost" leftIcon={<FileText className="h-3.5 w-3.5" />} onClick={() => setInvoiceBooking(linked)}>
-                        Invoice
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-
-        <Card className="space-y-4">
-          <h2 className="text-base font-bold">Refund Tracker</h2>
-          {refunds.length === 0 ? (
-            <p className="text-xs text-slate-500">No pending refunds.</p>
-          ) : (
-            refunds.map((r) => (
-              <div key={r.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs space-y-1">
-                <div className="flex justify-between font-bold">
-                  <span>{r.bookingRef}</span>
-                  <span>{formatINR(r.amount)}</span>
-                </div>
-                <StatusBadge status={r.status} />
-              </div>
-            ))
-          )}
-        </Card>
-      </div>
-
-      <InvoicePreviewModal
-        open={Boolean(invoiceBooking)}
-        onClose={() => setInvoiceBooking(null)}
-        booking={invoiceBooking || undefined}
-      />
-    </div>
-  );
-};
+export { CustomerPaymentsPage } from './CustomerPaymentsPage';
 
 export const CustomerSupportPage: React.FC = () => {
   const currentUser = useAppStore((s) => s.currentUser);
