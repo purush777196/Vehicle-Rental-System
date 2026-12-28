@@ -25,6 +25,7 @@ export const DASHBOARD_NAVIGATION: Record<UserRole, NavItem[]> = {
     { label: 'Booking Requests', path: '/owner/bookings', iconName: 'ClipboardList' },
     { label: 'Earnings & Payouts', path: '/owner/earnings', iconName: 'Wallet' },
     { label: 'Reviews & Profile', path: '/owner/profile', iconName: 'Building2' },
+    { label: 'Onboarding', path: '/owner/onboarding', iconName: 'ClipboardCheck' },
   ],
   FLEET_MANAGER: [
     { label: 'Fleet Overview', path: '/fleet', iconName: 'LayoutDashboard' },

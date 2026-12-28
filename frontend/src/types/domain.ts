@@ -170,6 +170,34 @@ export interface DrivingLicenceSubmitPayload {
   backFile: File;
 }
 
+export type OwnerOnboardingStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+
+export interface OwnerOnboardingDocument {
+  id: string;
+  label: string;
+  required: boolean;
+  checked: boolean;
+  fileName?: string;
+}
+
+export interface OwnerOnboardingDraft {
+  currentStep: number;
+  status: OwnerOnboardingStatus;
+  submittedAt?: string;
+  name: string;
+  email: string;
+  phone: string;
+  businessName: string;
+  businessRegistrationNumber: string;
+  gstNumber: string;
+  businessAddress: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  documents: OwnerOnboardingDocument[];
+  declarationAccepted: boolean;
+}
+
 export interface VehicleOwner {
   id: string;
   name: string;
@@ -194,6 +222,7 @@ export interface VehicleOwner {
   joinedDate: string;
   status: 'ACTIVE' | 'SUSPENDED';
   bankAccountMasked: string;
+  onboarding?: OwnerOnboardingDraft;
 }
 
 export interface OwnerProfileUpdatePayload {
