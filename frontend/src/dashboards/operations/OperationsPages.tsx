@@ -330,7 +330,10 @@ export const OperationsPickupsPage: React.FC = () => {
           </Card>
 
           <Card className="lg:col-span-5 space-y-3 text-xs">
-            <h3 className="text-base font-bold">Digital Rental Agreement Preview</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold">Digital Rental Agreement Preview</h3>
+              <StatusBadge status={booking.status} />
+            </div>
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-2">
               <p><strong>Booking:</strong> {booking.referenceCode}</p>
               <p><strong>Renter:</strong> {booking.customerName} ({booking.customerPhone})</p>
