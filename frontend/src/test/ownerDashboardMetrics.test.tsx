@@ -1,19 +1,9 @@
-import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { OwnerOverviewPage } from '../dashboards/owner/OwnerPages';
 import { useMockRepository } from '../mocks/mockRepository';
 import { useAppStore } from '../store/appStore';
-
-beforeAll(() => {
-  if (typeof globalThis.ResizeObserver === 'undefined') {
-    globalThis.ResizeObserver = class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  }
-});
 
 describe('OwnerOverviewPage metrics', () => {
   beforeEach(() => {

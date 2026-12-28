@@ -583,3 +583,4 @@ export { OwnerProfilePage } from './OwnerProfilePage';
 export { OwnerOnboardingPage } from './OwnerOnboardingPage';
 export { OwnerDocumentsPage } from './OwnerDocumentsPage';
 export { OwnerVerificationStatusPage } from './OwnerVerificationStatusPage';
+export { OwnerVehicleCreatePage } from './OwnerVehicleCreatePage';
