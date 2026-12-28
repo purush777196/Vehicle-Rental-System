@@ -46,6 +46,7 @@ const OwnerPricingPage = lazy(() => import('../dashboards/owner/OwnerPages').the
 const OwnerBookingsPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerBookingsPage })));
 const OwnerEarningsPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerEarningsPage })));
 const OwnerProfilePage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerProfilePage })));
+const OwnerOnboardingPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerOnboardingPage })));
 
 const FleetOverviewPage = lazy(() => import('../dashboards/fleet/FleetPages').then((m) => ({ default: m.FleetOverviewPage })));
 const FleetInventoryPage = lazy(() => import('../dashboards/fleet/FleetPages').then((m) => ({ default: m.FleetInventoryPage })));
@@ -217,6 +218,7 @@ export const AppRoutes: React.FC = () => (
         <Route path="bookings" element={<OwnerBookingsPage />} />
         <Route path="earnings" element={<OwnerEarningsPage />} />
         <Route path="profile" element={<OwnerProfilePage />} />
+        <Route path="onboarding" element={<OwnerOnboardingPage />} />
       </Route>
 
       {/* Dashboard 3: Fleet Manager */}

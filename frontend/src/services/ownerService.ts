@@ -1,7 +1,20 @@
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
-import type { OwnerProfileUpdatePayload, Vehicle, VehicleOwner } from '../types/domain';
+import type {
+  OwnerOnboardingDraft,
+  OwnerProfileUpdatePayload,
+  Vehicle,
+  VehicleOwner,
+} from '../types/domain';
 import { apiClient } from './apiClient';
+
+export const DEFAULT_ONBOARDING_DOCUMENTS = [
+  { id: 'pan', label: 'PAN Card (Owner / Entity)', required: true, checked: false },
+  { id: 'gst', label: 'GST Registration Certificate', required: true, checked: false },
+  { id: 'biz_reg', label: 'Business Registration Proof (Udyam / COI)', required: true, checked: false },
+  { id: 'addr_proof', label: 'Business Address Proof', required: true, checked: false },
+  { id: 'bank_cheque', label: 'Cancelled Cheque / Bank Proof', required: true, checked: false },
+];
 
 export const ownerService = {
   async getOwners(): Promise<VehicleOwner[]> {
@@ -42,6 +55,74 @@ export const ownerService = {
       throw new Error('Failed to update owner profile');
     }
     return updated;
+  },
+
+  async getOwnerOnboarding(ownerId?: string): Promise<{ owner: VehicleOwner; draft: OwnerOnboardingDraft } | null> {
+    if (!ENV.USE_MOCK_API) {
+      const endpoint = ownerId ? `/owners/${ownerId}/onboarding` : '/owners/me/onboarding';
+      const { data } = await apiClient.get<{ owner: VehicleOwner; draft: OwnerOnboardingDraft }>(endpoint);
+      return data;
+    }
+    const owner = await this.getOwnerProfile(ownerId);
+    if (!owner) return null;
+    const draft: OwnerOnboardingDraft = owner.onboarding ?? {
+      currentStep: 0,
+      status: owner.verificationStatus === 'VERIFIED' ? 'APPROVED' : 'NOT_STARTED',
+      name: owner.name || '',
+      email: owner.email || '',
+      phone: owner.phone || '',
+      businessName: owner.businessName || '',
+      businessRegistrationNumber: owner.businessRegistrationNumber || owner.gstNumber || '',
+      gstNumber: owner.gstNumber || '',
+      businessAddress: owner.businessAddress || '',
+      city: owner.city || '',
+      state: owner.state || '',
+      pinCode: owner.pinCode || '',
+      documents: DEFAULT_ONBOARDING_DOCUMENTS.map((d) => ({ ...d })),
+      declarationAccepted: false,
+    };
+    return { owner, draft };
+  },
+
+  async saveOwnerOnboardingDraft(ownerId: string, draft: OwnerOnboardingDraft): Promise<OwnerOnboardingDraft> {
+    const nextDraft: OwnerOnboardingDraft = {
+      ...draft,
+      status: draft.status === 'NOT_STARTED' ? 'IN_PROGRESS' : draft.status,
+    };
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.put<OwnerOnboardingDraft>(`/owners/${ownerId}/onboarding`, nextDraft);
+      return data;
+    }
+    useMockRepository.getState().updateOwner(ownerId, { onboarding: nextDraft });
+    return nextDraft;
+  },
+
+  async submitOwnerOnboarding(ownerId: string, draft: OwnerOnboardingDraft): Promise<OwnerOnboardingDraft> {
+    const submittedDraft: OwnerOnboardingDraft = {
+      ...draft,
+      status: 'SUBMITTED',
+      submittedAt: new Date().toISOString(),
+      currentStep: 4,
+    };
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<OwnerOnboardingDraft>(`/owners/${ownerId}/onboarding/submit`, submittedDraft);
+      return data;
+    }
+    useMockRepository.getState().updateOwner(ownerId, {
+      name: draft.name,
+      email: draft.email,
+      phone: draft.phone,
+      businessName: draft.businessName,
+      businessRegistrationNumber: draft.businessRegistrationNumber,
+      gstNumber: draft.gstNumber,
+      businessAddress: draft.businessAddress,
+      city: draft.city,
+      state: draft.state,
+      pinCode: draft.pinCode,
+      verificationStatus: 'PENDING',
+      onboarding: submittedDraft,
+    });
+    return submittedDraft;
   },
 
   async getOwnerVehicles(ownerId: string): Promise<Vehicle[]> {
