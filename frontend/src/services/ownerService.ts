@@ -200,6 +200,17 @@ export const ownerService = {
     repo.updateOwner(ownerId, { documents: nextDocs });
   },
 
+  async getOwnerVerificationStatus(ownerId?: string): Promise<VehicleOwner | null> {
+    if (!ENV.USE_MOCK_API) {
+      const endpoint = ownerId
+        ? `/owners/${ownerId}/verification-status`
+        : '/owners/me/verification-status';
+      const { data } = await apiClient.get<VehicleOwner>(endpoint);
+      return data;
+    }
+    return this.getOwnerProfile(ownerId);
+  },
+
   async getOwnerVehicles(ownerId: string): Promise<Vehicle[]> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.get<Vehicle[]>(`/owners/${ownerId}/vehicles`);

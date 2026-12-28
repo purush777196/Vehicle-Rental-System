@@ -137,6 +137,9 @@ export interface CustomerProfile {
   licencePreviewLabel: string;
   licenceBackLabel?: string;
   verificationStatus: VerificationStatus;
+  verificationSubmittedAt?: string;
+  verificationReviewedAt?: string;
+  verificationRejectionReason?: string;
   licenceRejectionReason?: string;
   licenceSubmittedAt?: string;
   emergencyContactName: string;
@@ -228,6 +231,9 @@ export interface VehicleOwner {
   gstNumber: string;
   panMasked: string;
   verificationStatus: VerificationStatus;
+  verificationSubmittedAt?: string;
+  verificationReviewedAt?: string;
+  verificationRejectionReason?: string;
   commissionRatePercent: number;
   totalEarnings: number;
   pendingPayout: number;
