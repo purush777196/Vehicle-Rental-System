@@ -111,12 +111,17 @@ export const OwnerListingPreviewPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-2">
             <p className="text-xs text-slate-500 dark:text-slate-400">Daily Rental Rate</p>
             <p className="text-2xl font-extrabold text-[#2563EB]">
               {formatINR(vehicle.pricing.dailyRate)}
               <span className="text-xs font-medium text-slate-500"> / day</span>
             </p>
+            <div className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-300 pt-1">
+              <span>Hourly: {formatINR(vehicle.pricing.hourlyRate)}</span>
+              <span>•</span>
+              <span>Weekly: {formatINR(vehicle.pricing.weeklyRate)}</span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-sm">

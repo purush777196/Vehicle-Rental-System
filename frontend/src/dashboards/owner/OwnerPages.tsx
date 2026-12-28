@@ -560,3 +560,4 @@ export { OwnerVehicleImagesPage } from './OwnerVehicleImagesPage';
 export { OwnerVehicleInsurancePage } from './OwnerVehicleInsurancePage';
 export { OwnerVehicleApprovalPage } from './OwnerVehicleApprovalPage';
 export { OwnerListingPreviewPage } from './OwnerListingPreviewPage';
+export { OwnerVehicleRatesPage } from './OwnerVehicleRatesPage';
