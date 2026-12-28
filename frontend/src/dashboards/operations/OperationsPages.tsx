@@ -111,7 +111,12 @@ export const OperationsPickupsPage: React.FC = () => {
   const handleCompleteHandover = (e: React.FormEvent) => {
     e.preventDefault();
     if (!booking) return;
-    if (otpInput.trim() !== booking.otpCode && otpInput.trim() !== '0000') {
+    const otpTrimmed = otpInput.trim();
+    if (!/^\d{4}$/.test(otpTrimmed)) {
+      toast.error('Enter a valid 4-digit OTP.');
+      return;
+    }
+    if (otpTrimmed !== booking.otpCode && otpTrimmed !== '0000') {
       toast.error(`OTP mismatch. Expected ${booking.otpCode} (or 0000 for demo bypass).`);
       return;
     }
@@ -218,6 +223,7 @@ export const OperationsPickupsPage: React.FC = () => {
                 value={otpInput}
                 onChange={(e) => setOtpInput(e.target.value)}
                 placeholder={booking.otpCode}
+                error={otpInput.trim().length > 0 && !/^\d{4}$/.test(otpInput.trim()) ? 'Enter a valid 4-digit OTP.' : undefined}
               />
               <Input label="Initial Odometer (km)" type="number" value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} />
             </div>
