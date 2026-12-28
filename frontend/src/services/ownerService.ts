@@ -226,4 +226,30 @@ export const ownerService = {
     }
     useMockRepository.getState().addVehicle(vehicle);
   },
+
+  async updateOwnerVehicle(
+    ownerId: string,
+    vehicleId: string,
+    patch: Partial<Vehicle>
+  ): Promise<Vehicle> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.put<Vehicle>(`/owners/${ownerId}/vehicles/${vehicleId}`, patch);
+      return data;
+    }
+    const repo = useMockRepository.getState();
+    const existing = repo.vehicles.find((v) => v.id === vehicleId);
+    if (!existing) {
+      throw new Error('Vehicle not found');
+    }
+    if (existing.ownerId !== ownerId) {
+      throw new Error('Unauthorized: you can only edit your own vehicles');
+    }
+    const merged: Vehicle = {
+      ...existing,
+      ...patch,
+      pricing: patch.pricing ? { ...existing.pricing, ...patch.pricing } : existing.pricing,
+    };
+    repo.updateVehicle(vehicleId, merged);
+    return merged;
+  },
 };
