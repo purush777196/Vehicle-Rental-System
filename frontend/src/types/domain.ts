@@ -176,7 +176,12 @@ export interface VehicleOwner {
   businessName: string;
   email: string;
   phone: string;
+  profileImage?: string;
+  businessRegistrationNumber?: string;
+  businessAddress?: string;
   city: string;
+  state?: string;
+  pinCode?: string;
   gstNumber: string;
   panMasked: string;
   verificationStatus: VerificationStatus;
@@ -189,6 +194,19 @@ export interface VehicleOwner {
   joinedDate: string;
   status: 'ACTIVE' | 'SUSPENDED';
   bankAccountMasked: string;
+}
+
+export interface OwnerProfileUpdatePayload {
+  name: string;
+  email: string;
+  phone: string;
+  profileImage?: string;
+  businessName: string;
+  businessRegistrationNumber: string;
+  businessAddress: string;
+  city: string;
+  state: string;
+  pinCode: string;
 }
 
 export interface StaffMember {
