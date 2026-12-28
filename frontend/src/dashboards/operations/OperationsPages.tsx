@@ -431,6 +431,12 @@ export const OperationsReturnsPage: React.FC = () => {
   const [newDamage, setNewDamage] = useState('');
   const [damageCharge, setDamageCharge] = useState(0);
   const [actualReturnIso, setActualReturnIso] = useState('2026-12-24T12:00');
+  const [returnChecklist, setReturnChecklist] = useState({
+    keysReturned: false,
+    documentsReturned: false,
+    exteriorChecked: false,
+  });
+  const completedReturnChecklistCount = Object.values(returnChecklist).filter(Boolean).length;
 
   const lateFee = booking
     ? calculateLateFee(booking.returnDate, new Date(actualReturnIso).toISOString(), vehicle?.pricing.hourlyRate || 300)
@@ -551,6 +557,43 @@ export const OperationsReturnsPage: React.FC = () => {
             </div>
             <Input label="New Damage Report (if any)" value={newDamage} onChange={(e) => setNewDamage(e.target.value)} placeholder="Clean return / no new damage" />
             <FileUploadPreview label="Post-Rental Inspection Photo Preview" />
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 bg-slate-50/70 dark:bg-slate-900/50">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-bold">Vehicle Return Checklist</h4>
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {completedReturnChecklistCount}/3 completed
+                </span>
+              </div>
+              <div className="space-y-2 text-xs">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={returnChecklist.keysReturned}
+                    onChange={(e) => setReturnChecklist((prev) => ({ ...prev, keysReturned: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Vehicle keys returned
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={returnChecklist.documentsReturned}
+                    onChange={(e) => setReturnChecklist((prev) => ({ ...prev, documentsReturned: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Documents returned
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={returnChecklist.exteriorChecked}
+                    onChange={(e) => setReturnChecklist((prev) => ({ ...prev, exteriorChecked: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Vehicle exterior checked
+                </label>
+              </div>
+            </div>
             <Button type="submit" size="lg" variant="success" className="w-full">
               Confirm Return Completion (COMPLETED)
             </Button>
