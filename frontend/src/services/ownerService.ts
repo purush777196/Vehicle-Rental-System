@@ -252,4 +252,28 @@ export const ownerService = {
     repo.updateVehicle(vehicleId, merged);
     return merged;
   },
+
+  async setVehicleArchived(
+    ownerId: string,
+    vehicleId: string,
+    archived: boolean
+  ): Promise<Vehicle> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.patch<Vehicle>(
+        `/owners/${ownerId}/vehicles/${vehicleId}/archive`,
+        { archived }
+      );
+      return data;
+    }
+    const repo = useMockRepository.getState();
+    const existing = repo.vehicles.find((v) => v.id === vehicleId);
+    if (!existing) {
+      throw new Error('Vehicle not found');
+    }
+    if (existing.ownerId !== ownerId) {
+      throw new Error('Unauthorized: you can only archive or restore your own vehicles');
+    }
+    repo.archiveVehicle(vehicleId, archived);
+    return { ...existing, archived };
+  },
 };
