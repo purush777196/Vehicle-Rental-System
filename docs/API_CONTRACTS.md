@@ -189,6 +189,14 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - **Ownership & Authorization:** Enforce `@PreAuthorize` checks so customers only view their own bookings (`booking.customerId == authentication.principal.id`), owners only view bookings for their vehicles, and authorized `BOOKING_MANAGER` / `SUPER_ADMIN` staff can inspect operational timelines.
 - **Event Integrity:** Never fabricate timestamps for uncompleted or skipped lifecycle stages; derive countdowns and overdue alerts deterministically from server timestamps.
 
+## Pending Backend Integration: Customer Payment History (`GET /api/customers/me/payments`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot customer payment history controller. Frontend `paymentService.listCustomerPayments` queries `GET /api/customers/me/payments` when `VITE_USE_MOCK_API=false` and retrieves customer-scoped simulated payment records from `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoint & Guarantees
+- `GET /api/customers/me/payments`: Returns the authenticated customer's payment & refund transactions (`SUCCESS`, `PENDING`, `FAILED`, `REFUNDED`), linked booking & vehicle breakdown (`baseAmount`, `addonsAmount`, `insuranceAmount`, `discountAmount`, `taxAmount`, `securityDeposit`, `refundAmount`), and supports search, status, date-range, sorting, and pagination parameters.
+- **Authenticated Ownership & PCI Hygiene:** Derive `customerId` strictly from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`). Never process real payment credentials or store sensitive card/bank tokens in client state or `localStorage`.
+
 ## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.

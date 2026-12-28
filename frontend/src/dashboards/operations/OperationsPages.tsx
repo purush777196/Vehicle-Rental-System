@@ -18,6 +18,7 @@ import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import type { InspectionRecord } from '../../types/domain';
 import { calculateLateFee } from '../../utils/bookingCalculator';
+import { computeOperationsOverviewMetrics, groupPickupsByDate, type PickupScheduleFilter } from '../../utils/operationsMetrics';
 import { formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
@@ -25,50 +26,58 @@ export const OperationsOverviewPage: React.FC = () => {
   const { bookings, inspections } = useMockRepository();
   const pickups = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
   const returns = bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'RETURN_PENDING');
-  const overdue = bookings.filter((b) => b.status === 'RETURN_PENDING');
+  const metrics = computeOperationsOverviewMetrics(bookings);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Pickup & Return Operations Desk" subtitle="Coordinate branch handovers, OTP checks, pre/post inspections, and return settlements." />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        <StatCard title="Today's Pickups" value={pickups.length} accentColor="blue" icon={<KeyRound className="h-5 w-5" />} />
-        <StatCard title="Today's Returns" value={returns.length} accentColor="amber" icon={<ClipboardCheck className="h-5 w-5" />} />
-        <StatCard title="Upcoming Handovers" value={pickups.filter((p) => p.status === 'CONFIRMED').length} icon={<KeyRound className="h-5 w-5" />} />
-        <StatCard title="Pending Inspections" value={overdue.length} accentColor="amber" icon={<AlertCircle className="h-5 w-5" />} />
-        <StatCard title="Overdue Returns" value={overdue.length} accentColor="red" icon={<AlertCircle className="h-5 w-5" />} />
+        <StatCard title="Today's Pickups" value={metrics.todaysPickups.length} accentColor="blue" icon={<KeyRound className="h-5 w-5" />} />
+        <StatCard title="Today's Returns" value={metrics.todaysReturns.length} accentColor="amber" icon={<ClipboardCheck className="h-5 w-5" />} />
+        <StatCard title="Upcoming Handovers" value={metrics.upcomingHandoversCount} icon={<KeyRound className="h-5 w-5" />} />
+        <StatCard title="Return Pending" value={metrics.returnPendingCount} accentColor="amber" icon={<AlertCircle className="h-5 w-5" />} />
+        <StatCard title="Overdue Returns" value={metrics.overdueReturns.length} accentColor="red" icon={<AlertCircle className="h-5 w-5" />} />
         <StatCard title="Completed Checks" value={inspections.length} accentColor="green" icon={<CheckCircle2 className="h-5 w-5" />} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card className="space-y-3">
           <h2 className="text-base font-bold">Pickup Appointment Queue</h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {pickups.slice(0, 6).map((b) => (
-              <div key={b.id} className="py-2.5 flex justify-between items-center">
-                <div>
-                  <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
-                  <p className="text-slate-500">{b.customerName} • OTP: <strong className="font-mono">{b.otpCode}</strong></p>
+          {pickups.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">No confirmed or ready pickups in the queue.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {pickups.slice(0, 6).map((b) => (
+                <div key={b.id} className="py-2.5 flex justify-between items-center">
+                  <div>
+                    <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                    <p className="text-slate-500">{b.customerName} • Pickup: {formatDateTime(b.pickupDate)}</p>
+                  </div>
+                  <StatusBadge status={b.status} />
                 </div>
-                <StatusBadge status={b.status} />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
 
         <Card className="space-y-3">
           <h2 className="text-base font-bold">Active & Overdue Returns</h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {returns.slice(0, 6).map((b) => (
-              <div key={b.id} className="py-2.5 flex justify-between items-center">
-                <div>
-                  <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
-                  <p className="text-slate-500">{b.customerName} • Due: {formatDateTime(b.returnDate)}</p>
+          {returns.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">No active or pending returns at the moment.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {returns.slice(0, 6).map((b) => (
+                <div key={b.id} className="py-2.5 flex justify-between items-center">
+                  <div>
+                    <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                    <p className="text-slate-500">{b.customerName} • Due: {formatDateTime(b.returnDate)}</p>
+                  </div>
+                  <StatusBadge status={b.status} />
                 </div>
-                <StatusBadge status={b.status} />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
     </div>
@@ -80,20 +89,41 @@ export const OperationsPickupsPage: React.FC = () => {
   const eligible = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
 
   const [selectedId, setSelectedId] = useState(eligible[0]?.id || '');
-  const booking = eligible.find((b) => b.id === selectedId) || eligible[0];
+  const [referenceQuery, setReferenceQuery] = useState('');
+  const [scheduleFilter, setScheduleFilter] = useState<PickupScheduleFilter>('ALL');
+
+  const normalizedQuery = referenceQuery.trim().toLowerCase();
+  const filteredEligible = normalizedQuery
+    ? eligible.filter((b) => b.referenceCode.toLowerCase().includes(normalizedQuery))
+    : eligible;
+
+  const scheduleGroups = groupPickupsByDate(filteredEligible, scheduleFilter);
+  const booking = filteredEligible.find((b) => b.id === selectedId) || filteredEligible[0];
   const vehicle = vehicles.find((v) => v.id === booking?.vehicleId);
 
   const [otpInput, setOtpInput] = useState('');
-  const [dlVerified, setDlVerified] = useState(true);
+  const [dlVerified, setDlVerified] = useState(false);
   const [odometer, setOdometer] = useState(vehicle?.odometerKm || 12000);
   const [fuel, setFuel] = useState(90);
   const [damageNote, setDamageNote] = useState('');
   const [signature, setSignature] = useState('');
+  const [preRentalInspection, setPreRentalInspection] = useState({
+    exteriorBody: false,
+    tyres: false,
+    lights: false,
+    mirrors: false,
+  });
+  const inspectedItemsCount = Object.values(preRentalInspection).filter(Boolean).length;
 
   const handleCompleteHandover = (e: React.FormEvent) => {
     e.preventDefault();
     if (!booking) return;
-    if (otpInput.trim() !== booking.otpCode && otpInput.trim() !== '0000') {
+    const otpTrimmed = otpInput.trim();
+    if (!/^\d{4}$/.test(otpTrimmed)) {
+      toast.error('Enter a valid 4-digit OTP.');
+      return;
+    }
+    if (otpTrimmed !== booking.otpCode && otpTrimmed !== '0000') {
       toast.error(`OTP mismatch. Expected ${booking.otpCode} (or 0000 for demo bypass).`);
       return;
     }
@@ -139,8 +169,42 @@ export const OperationsPickupsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader title="Pickup Handover & Pre-Rental Inspection" subtitle="Verify OTP, driving licence, odometer, fuel level, and digital agreement signature." />
 
+      <Card className="p-4">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="flex-1">
+            <Input
+              label="Booking Reference Lookup"
+              value={referenceQuery}
+              onChange={(e) => setReferenceQuery(e.target.value)}
+              placeholder="Search by booking reference (e.g. DS-1001)"
+            />
+          </div>
+          {referenceQuery.trim() && (
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => setReferenceQuery('')}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+      </Card>
+
       {!booking ? (
-        <Card><p className="text-sm text-slate-500">No confirmed bookings awaiting pickup right now.</p></Card>
+        <Card className="space-y-2">
+          <p className="text-sm text-slate-500">
+            {normalizedQuery
+              ? `No pickup bookings match reference "${referenceQuery.trim()}".`
+              : 'No confirmed bookings awaiting pickup right now.'}
+          </p>
+          {normalizedQuery && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setReferenceQuery('')}>
+              Clear Search
+            </Button>
+          )}
+        </Card>
       ) : (
         <form onSubmit={handleCompleteHandover} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-7 space-y-4">
@@ -151,9 +215,9 @@ export const OperationsPickupsPage: React.FC = () => {
                 onChange={(e) => setSelectedId(e.target.value)}
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
               >
-                {eligible.map((b) => (
+                {filteredEligible.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.referenceCode} — {b.vehicleName} ({b.customerName})
+                    {b.referenceCode} — {b.vehicleName} ({b.customerName}) • {formatDateTime(b.pickupDate)}
                   </option>
                 ))}
               </select>
@@ -166,6 +230,7 @@ export const OperationsPickupsPage: React.FC = () => {
                 value={otpInput}
                 onChange={(e) => setOtpInput(e.target.value)}
                 placeholder={booking.otpCode}
+                error={otpInput.trim().length > 0 && !/^\d{4}$/.test(otpInput.trim()) ? 'Enter a valid 4-digit OTP.' : undefined}
               />
               <Input label="Initial Odometer (km)" type="number" value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} />
             </div>
@@ -183,10 +248,91 @@ export const OperationsPickupsPage: React.FC = () => {
             />
             <FileUploadPreview label="Pre-Rental Condition Photo Preview" />
 
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <input type="checkbox" checked={dlVerified} onChange={(e) => setDlVerified(e.target.checked)} className="accent-[#2563EB]" />
-              Original Indian Driving Licence & KYC verified physically
-            </label>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/70 dark:bg-slate-900/50">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BadgeCheck className="h-4 w-4 text-[#2563EB]" />
+                  <h4 className="text-sm font-bold">Customer Verification</h4>
+                </div>
+                <StatusBadge status={dlVerified ? 'VERIFIED' : 'PENDING'} />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <p><strong>Customer:</strong> {booking.customerName}</p>
+                <p><strong>Phone:</strong> {booking.customerPhone}</p>
+                <p><strong>Booking Ref:</strong> {booking.referenceCode}</p>
+                <p><strong>Status:</strong> {dlVerified ? 'Completed' : 'Pending physical check'}</p>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                <label className="flex items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={dlVerified}
+                    onChange={(e) => setDlVerified(e.target.checked)}
+                    className="accent-[#2563EB]"
+                  />
+                  Original Indian Driving Licence & KYC checked physically
+                </label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={dlVerified ? 'outline' : 'primary'}
+                  disabled={dlVerified}
+                  onClick={() => {
+                    setDlVerified(true);
+                    toast.success('Customer verification marked completed.');
+                  }}
+                >
+                  {dlVerified ? 'Verification Completed' : 'Mark Verification Completed'}
+                </Button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 bg-slate-50/70 dark:bg-slate-900/50">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-bold">Pre-Rental Inspection Checklist</h4>
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {inspectedItemsCount}/4 inspected
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={preRentalInspection.exteriorBody}
+                    onChange={(e) => setPreRentalInspection((prev) => ({ ...prev, exteriorBody: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Exterior body condition
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={preRentalInspection.tyres}
+                    onChange={(e) => setPreRentalInspection((prev) => ({ ...prev, tyres: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Tyres condition
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={preRentalInspection.lights}
+                    onChange={(e) => setPreRentalInspection((prev) => ({ ...prev, lights: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Lights condition
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={preRentalInspection.mirrors}
+                    onChange={(e) => setPreRentalInspection((prev) => ({ ...prev, mirrors: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Mirrors condition
+                </label>
+              </div>
+            </div>
 
             <Button type="submit" size="lg" className="w-full">
               Complete Handover & Start Rental (ACTIVE)
@@ -199,6 +345,7 @@ export const OperationsPickupsPage: React.FC = () => {
               <p><strong>Booking:</strong> {booking.referenceCode}</p>
               <p><strong>Renter:</strong> {booking.customerName} ({booking.customerPhone})</p>
               <p><strong>Vehicle:</strong> {booking.vehicleName} ({booking.vehicleRegistration})</p>
+              <p><strong>Pickup Schedule:</strong> {formatDateTime(booking.pickupDate)}</p>
               <p><strong>Security Deposit Held:</strong> {formatINR(booking.securityDeposit)}</p>
               <p className="text-slate-500 pt-2">
                 By signing digitally, the renter acknowledges vehicle condition, traffic challan responsibility, and return schedule ({formatDateTime(booking.returnDate)}).
@@ -207,6 +354,68 @@ export const OperationsPickupsPage: React.FC = () => {
           </Card>
         </form>
       )}
+
+      <Card className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold">Date-Wise Pickup Schedule</h2>
+            <p className="text-xs text-slate-500">Select a scheduled handover to load it into the inspection form above.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {(['ALL', 'TODAY', 'UPCOMING'] as const).map((filterKey) => (
+              <Button
+                key={filterKey}
+                type="button"
+                size="sm"
+                variant={scheduleFilter === filterKey ? 'primary' : 'outline'}
+                onClick={() => setScheduleFilter(filterKey)}
+              >
+                {filterKey === 'ALL' ? 'All' : filterKey === 'TODAY' ? 'Today' : 'Upcoming'}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {scheduleGroups.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4 text-center">No pickups scheduled for the selected filter.</p>
+        ) : (
+          <div className="space-y-4">
+            {scheduleGroups.map((group) => (
+              <div key={group.dateKey} className="space-y-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {group.dateLabel} ({group.bookings.length})
+                </h3>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
+                  {group.bookings.map((b) => (
+                    <div
+                      key={b.id}
+                      className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                        <p className="text-slate-500">
+                          {b.customerName} • Pickup: {formatDateTime(b.pickupDate)} • {b.pickupLocation}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 self-start sm:self-center">
+                        <StatusBadge status={b.status} />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={booking?.id === b.id ? 'primary' : 'outline'}
+                          onClick={() => setSelectedId(b.id)}
+                        >
+                          {booking?.id === b.id ? 'Selected' : 'Select'}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 };

@@ -137,6 +137,9 @@ export interface CustomerProfile {
   licencePreviewLabel: string;
   licenceBackLabel?: string;
   verificationStatus: VerificationStatus;
+  verificationSubmittedAt?: string;
+  verificationReviewedAt?: string;
+  verificationRejectionReason?: string;
   licenceRejectionReason?: string;
   licenceSubmittedAt?: string;
   emergencyContactName: string;
@@ -170,16 +173,67 @@ export interface DrivingLicenceSubmitPayload {
   backFile: File;
 }
 
+export type OwnerOnboardingStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+
+export interface OwnerOnboardingDocument {
+  id: string;
+  label: string;
+  required: boolean;
+  checked: boolean;
+  fileName?: string;
+}
+
+export interface OwnerOnboardingDraft {
+  currentStep: number;
+  status: OwnerOnboardingStatus;
+  submittedAt?: string;
+  name: string;
+  email: string;
+  phone: string;
+  businessName: string;
+  businessRegistrationNumber: string;
+  gstNumber: string;
+  businessAddress: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  documents: OwnerOnboardingDocument[];
+  declarationAccepted: boolean;
+}
+
+export type OwnerDocumentCategory = 'IDENTITY' | 'BUSINESS';
+export type OwnerDocumentStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface OwnerDocumentRecord {
+  id: string;
+  category: OwnerDocumentCategory;
+  documentType: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: string;
+  status: OwnerDocumentStatus;
+  rejectionReason?: string;
+}
+
 export interface VehicleOwner {
   id: string;
   name: string;
   businessName: string;
   email: string;
   phone: string;
+  profileImage?: string;
+  businessRegistrationNumber?: string;
+  businessAddress?: string;
   city: string;
+  state?: string;
+  pinCode?: string;
   gstNumber: string;
   panMasked: string;
   verificationStatus: VerificationStatus;
+  verificationSubmittedAt?: string;
+  verificationReviewedAt?: string;
+  verificationRejectionReason?: string;
   commissionRatePercent: number;
   totalEarnings: number;
   pendingPayout: number;
@@ -189,6 +243,21 @@ export interface VehicleOwner {
   joinedDate: string;
   status: 'ACTIVE' | 'SUSPENDED';
   bankAccountMasked: string;
+  onboarding?: OwnerOnboardingDraft;
+  documents?: OwnerDocumentRecord[];
+}
+
+export interface OwnerProfileUpdatePayload {
+  name: string;
+  email: string;
+  phone: string;
+  profileImage?: string;
+  businessName: string;
+  businessRegistrationNumber: string;
+  businessAddress: string;
+  city: string;
+  state: string;
+  pinCode: string;
 }
 
 export interface StaffMember {
@@ -338,12 +407,14 @@ export interface PaymentTransaction {
   customerId: string;
   customerName: string;
   ownerId: string;
+  vehicleName?: string;
   type: 'RENTAL_PAYMENT' | 'SECURITY_DEPOSIT' | 'REFUND' | 'OWNER_PAYOUT' | 'LATE_FEE' | 'DAMAGE_CHARGE';
   method: 'UPI' | 'NET_BANKING' | 'CARD_SIMULATED' | 'WALLET' | 'BANK_TRANSFER';
   amount: number;
   taxAmount: number;
   commissionAmount: number;
-  status: 'SUCCESS' | 'PENDING' | 'FAILED' | 'PROCESSING';
+  status: 'SUCCESS' | 'PENDING' | 'FAILED' | 'PROCESSING' | 'REFUNDED';
+  refundAmount?: number;
   createdAt: string;
   referenceId: string;
   notes?: string;
