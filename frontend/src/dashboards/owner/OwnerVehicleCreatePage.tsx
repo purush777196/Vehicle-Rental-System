@@ -12,19 +12,9 @@ import { Input } from '../../components/ui/Input';
 import { ownerService } from '../../services/ownerService';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
-import type { FuelType, TransmissionType, Vehicle, VehicleCategory } from '../../types/domain';
+import { VEHICLE_CATEGORIES } from '../../config/vehicleCategories';
+import type { FuelType, TransmissionType, Vehicle } from '../../types/domain';
 import { getVehicleGalleryImages } from '../../utils/vehicleImages';
-
-const CATEGORIES: VehicleCategory[] = [
-  'CAR',
-  'BIKE',
-  'SCOOTER',
-  'SUV',
-  'LUXURY',
-  'EV',
-  'VAN',
-  'PICKUP',
-];
 const FUEL_TYPES: FuelType[] = ['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG'];
 const TRANSMISSIONS: TransmissionType[] = ['MANUAL', 'AUTOMATIC', 'CVT'];
 
@@ -205,9 +195,9 @@ export const OwnerVehicleCreatePage: React.FC = () => {
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm text-slate-900 dark:text-slate-100"
                 {...register('category')}
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                {VEHICLE_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
                   </option>
                 ))}
               </select>
