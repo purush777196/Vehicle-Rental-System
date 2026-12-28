@@ -107,6 +107,13 @@ export const OperationsPickupsPage: React.FC = () => {
   const [fuel, setFuel] = useState(90);
   const [damageNote, setDamageNote] = useState('');
   const [signature, setSignature] = useState('');
+  const [preRentalInspection, setPreRentalInspection] = useState({
+    exteriorBody: false,
+    tyres: false,
+    lights: false,
+    mirrors: false,
+  });
+  const inspectedItemsCount = Object.values(preRentalInspection).filter(Boolean).length;
 
   const handleCompleteHandover = (e: React.FormEvent) => {
     e.preventDefault();
@@ -277,6 +284,53 @@ export const OperationsPickupsPage: React.FC = () => {
                 >
                   {dlVerified ? 'Verification Completed' : 'Mark Verification Completed'}
                 </Button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 bg-slate-50/70 dark:bg-slate-900/50">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-bold">Pre-Rental Inspection Checklist</h4>
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {inspectedItemsCount}/4 inspected
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={preRentalInspection.exteriorBody}
+                    onChange={(e) => setPreRentalInspection((prev) => ({ ...prev, exteriorBody: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Exterior body condition
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={preRentalInspection.tyres}
+                    onChange={(e) => setPreRentalInspection((prev) => ({ ...prev, tyres: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Tyres condition
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={preRentalInspection.lights}
+                    onChange={(e) => setPreRentalInspection((prev) => ({ ...prev, lights: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Lights condition
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={preRentalInspection.mirrors}
+                    onChange={(e) => setPreRentalInspection((prev) => ({ ...prev, mirrors: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Mirrors condition
+                </label>
               </div>
             </div>
 
