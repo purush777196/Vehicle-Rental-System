@@ -41,6 +41,32 @@ export interface CancelBookingResult {
   error?: string;
 }
 
+export interface RescheduleBookingPayload {
+  bookingId: string;
+  customerId: string;
+  actor: string;
+  newPickupDate: string;
+  newReturnDate: string;
+  reason: string;
+}
+
+export interface RescheduleBookingResult {
+  ok: boolean;
+  booking?: Booking;
+  error?: string;
+}
+
+export function isCustomerBookingReschedulable(
+  booking: Pick<Booking, 'status' | 'pickupDate' | 'rescheduleRequest'>,
+  now: Date = new Date()
+): boolean {
+  if (!['PENDING', 'CONFIRMED'].includes(booking.status)) return false;
+  const pickupMs = new Date(booking.pickupDate).getTime();
+  if (Number.isNaN(pickupMs) || pickupMs <= now.getTime()) return false;
+  if (booking.rescheduleRequest?.status === 'PENDING') return false;
+  return true;
+}
+
 export interface CreateBookingResult {
   ok: boolean;
   booking?: Booking;
@@ -131,5 +157,33 @@ export const bookingService = {
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().cancelBooking(payload);
+  },
+
+  async requestReschedule(payload: RescheduleBookingPayload): Promise<RescheduleBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<Booking>(`/bookings/${payload.bookingId}/reschedule`, {
+        newPickupDate: payload.newPickupDate,
+        newReturnDate: payload.newReturnDate,
+        reason: payload.reason,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().requestBookingReschedule(payload);
+  },
+
+  async resolveReschedule(
+    bookingId: string,
+    approved: boolean,
+    actor: string,
+    note?: string
+  ): Promise<RescheduleBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.patch<Booking>(`/bookings/${bookingId}/reschedule`, {
+        approved,
+        note,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().resolveRescheduleRequest(bookingId, approved, actor, note);
   },
 };

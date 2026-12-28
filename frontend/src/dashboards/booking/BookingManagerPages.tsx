@@ -107,7 +107,7 @@ export const BookingManagerOverviewPage: React.FC = () => {
 
 export const BookingReservationsPage: React.FC = () => {
   const currentUser = useAppStore((s) => s.currentUser);
-  const { bookings, transitionBookingStatus, resolveExtensionRequest } = useMockRepository();
+  const { bookings, transitionBookingStatus, resolveExtensionRequest, resolveRescheduleRequest } = useMockRepository();
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [drawerBooking, setDrawerBooking] = useState<Booking | null>(null);
 
@@ -196,6 +196,44 @@ export const BookingReservationsPage: React.FC = () => {
                 </div>
               </div>
             )}
+            {drawerBooking.rescheduleRequest?.status === 'PENDING' && (
+              <div className="p-3 rounded-xl border border-blue-300 bg-blue-50 dark:bg-blue-950/30 space-y-2 text-xs" data-testid="manager-reschedule-panel">
+                <p className="font-bold">
+                  Reschedule Requested: {formatDateTime(drawerBooking.rescheduleRequest.requestedPickupDate)} → {formatDateTime(drawerBooking.rescheduleRequest.requestedReturnDate)}
+                </p>
+                <p className="text-slate-600 dark:text-slate-300">
+                  Reason: {drawerBooking.rescheduleRequest.reason} • Revised Total: {formatINR(drawerBooking.rescheduleRequest.revisedTotalAmount)}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="success"
+                    onClick={() => {
+                      const res = resolveRescheduleRequest(drawerBooking.id, true, currentUser?.name || 'Booking Manager');
+                      if (res.ok) {
+                        toast.success('Reschedule approved and dates updated');
+                        setDrawerBooking(null);
+                      } else {
+                        toast.error(res.error);
+                      }
+                    }}
+                  >
+                    Approve Reschedule
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      resolveRescheduleRequest(drawerBooking.id, false, currentUser?.name || 'Booking Manager');
+                      toast.info('Reschedule rejected; original dates preserved');
+                      setDrawerBooking(null);
+                    }}
+                  >
+                    Reject Reschedule
+                  </Button>
+                </div>
+              </div>
+            )}
             <BookingTimeline events={drawerBooking.timeline} />
           </div>
         )}
@@ -205,21 +243,56 @@ export const BookingReservationsPage: React.FC = () => {
 };
 
 export const BookingScheduleWaitlistPage: React.FC = () => {
-  const { bookings } = useMockRepository();
+  const { bookings, resolveRescheduleRequest } = useMockRepository();
   const waitlisted = bookings.filter((b) => b.waitlisted);
   const extensions = bookings.filter((b) => b.extensionStatus === 'PENDING');
+  const reschedules = bookings.filter((b) => b.rescheduleRequest?.status === 'PENDING');
   const cancelled = bookings.filter((b) => b.status === 'CANCELLED' || b.status === 'NO_SHOW');
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Schedule, Waitlist & Extension Requests" subtitle="Overlapping reservation prevention & waitlist queue." />
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <PageHeader title="Schedule, Waitlist & Reschedule Requests" subtitle="Overlapping reservation prevention, rescheduling approvals & waitlist queue." />
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-6">
         <Card className="space-y-3">
           <h2 className="text-base font-bold">Waitlist Queue ({waitlisted.length})</h2>
           {waitlisted.map((w) => (
             <div key={w.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs">
               <p className="font-bold">{w.referenceCode} • {w.customerName}</p>
               <p className="text-slate-500">{w.vehicleName} • {formatDate(w.pickupDate)}</p>
+            </div>
+          ))}
+        </Card>
+        <Card className="space-y-3">
+          <h2 className="text-base font-bold">Pending Reschedules ({reschedules.length})</h2>
+          {reschedules.map((r) => (
+            <div key={r.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs space-y-2">
+              <p className="font-bold">{r.referenceCode} • {r.customerName}</p>
+              <p className="text-slate-500">
+                New: {formatDateTime(r.rescheduleRequest?.requestedPickupDate || '')} → {formatDateTime(r.rescheduleRequest?.requestedReturnDate || '')}
+              </p>
+              <div className="flex gap-1.5">
+                <Button
+                  size="sm"
+                  variant="success"
+                  onClick={() => {
+                    const res = resolveRescheduleRequest(r.id, true, 'Booking Manager');
+                    if (res.ok) toast.success(`Reschedule approved for ${r.referenceCode}`);
+                    else toast.error(res.error);
+                  }}
+                >
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => {
+                    resolveRescheduleRequest(r.id, false, 'Booking Manager');
+                    toast.info(`Reschedule rejected for ${r.referenceCode}`);
+                  }}
+                >
+                  Reject
+                </Button>
+              </div>
             </div>
           ))}
         </Card>

@@ -40,13 +40,20 @@ function toDateKey(isoOrDate: string): string {
   return isoOrDate.slice(0, 10);
 }
 
-export function getMockUnavailablePeriods(vehicleId: string): UnavailablePeriod[] {
+export function getMockUnavailablePeriods(
+  vehicleId: string,
+  excludeBookingId?: string
+): UnavailablePeriod[] {
   const { vehicles, bookings, maintenance } = useMockRepository.getState();
   const vehicle = vehicles.find((v) => v.id === vehicleId);
   const periods: UnavailablePeriod[] = [];
 
   for (const b of bookings) {
-    if (b.vehicleId === vehicleId && ACTIVE_BOOKING_STATUSES.includes(b.status)) {
+    if (
+      b.vehicleId === vehicleId &&
+      b.id !== excludeBookingId &&
+      ACTIVE_BOOKING_STATUSES.includes(b.status)
+    ) {
       periods.push({
         startDate: toDateKey(b.pickupDate),
         endDate: toDateKey(b.returnDate),
@@ -101,18 +108,19 @@ export const availabilityService = {
   async checkAvailability(
     vehicleId: string,
     pickupDate: string,
-    returnDate: string
+    returnDate: string,
+    excludeBookingId?: string
   ): Promise<AvailabilityCheckResult> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.get<AvailabilityCheckResult>('/availability/check', {
-        params: { vehicleId, pickupDate, returnDate },
+        params: { vehicleId, pickupDate, returnDate, excludeBookingId },
       });
       return data;
     }
 
     const repoCheck = useMockRepository
       .getState()
-      .checkVehicleAvailability(vehicleId, pickupDate, returnDate);
+      .checkVehicleAvailability(vehicleId, pickupDate, returnDate, excludeBookingId);
     if (!repoCheck.available) {
       return {
         ...repoCheck,
@@ -125,7 +133,7 @@ export const availabilityService = {
 
     const startKey = toDateKey(pickupDate);
     const endKey = toDateKey(returnDate);
-    const periods = getMockUnavailablePeriods(vehicleId);
+    const periods = getMockUnavailablePeriods(vehicleId, excludeBookingId);
     const conflictingPeriod = periods.find(
       (p) => p.type !== 'BOOKED' && startKey <= p.endDate && endKey >= p.startDate
     );

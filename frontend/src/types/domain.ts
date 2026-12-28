@@ -241,6 +241,25 @@ export interface BookingStatusEvent {
   note: string;
 }
 
+export type RescheduleRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface BookingRescheduleRecord {
+  id: string;
+  requestedPickupDate: string;
+  requestedReturnDate: string;
+  originalPickupDate: string;
+  originalReturnDate: string;
+  originalTotalAmount: number;
+  revisedTotalAmount: number;
+  priceDifference: number;
+  reason: string;
+  status: RescheduleRequestStatus;
+  requestedAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolutionNote?: string;
+}
+
 export interface Booking {
   id: string;
   referenceCode: string;
@@ -283,6 +302,8 @@ export interface Booking {
   refundAmount?: number;
   extensionRequestedTo?: string;
   extensionStatus?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  rescheduleRequest?: BookingRescheduleRecord | null;
+  rescheduleHistory?: BookingRescheduleRecord[];
   createdAt: string;
   otpCode: string;
   waitlisted?: boolean;

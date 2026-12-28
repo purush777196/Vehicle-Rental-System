@@ -15,6 +15,7 @@ import {
 import {
   AlertCircle,
   Calendar,
+  CalendarClock,
   CalendarPlus,
   CheckCircle2,
   Clock,
@@ -32,7 +33,7 @@ import { toast } from 'sonner';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
-import { bookingService } from '../../services/bookingService';
+import { bookingService, isCustomerBookingReschedulable } from '../../services/bookingService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import type { Booking, BookingStatus, Vehicle } from '../../types/domain';
 import {
@@ -48,6 +49,7 @@ import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
 import { PageHeader } from '../../components/common/PageHeader';
 import { BookingCancellationModal } from '../../components/common/BookingCancellationModal';
 import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
+import { BookingRescheduleModal } from '../../components/common/BookingRescheduleModal';
 import { BookingTimeline } from '../../components/common/BookingTimeline';
 import { InvoicePreviewModal } from '../../components/common/InvoicePreviewModal';
 import { Button } from '../../components/ui/Button';
@@ -141,6 +143,7 @@ export const CustomerBookingsPage: React.FC = () => {
   const [selected, setSelected] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<Booking | null>(null);
   const [extendTarget, setExtendTarget] = useState<Booking | null>(null);
   const [newReturnDate, setNewReturnDate] = useState('2026-12-26T18:00');
   const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
@@ -719,6 +722,30 @@ export const CustomerBookingsPage: React.FC = () => {
                       </div>
                     )}
 
+                    {b.rescheduleRequest && (
+                      <div
+                        data-testid={`reschedule-banner-${b.referenceCode}`}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/50 px-3 py-2 rounded-xl text-slate-700 dark:text-slate-200"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">Reschedule Request:</span>
+                          <StatusBadge status={b.rescheduleRequest.status} />
+                          <span>
+                            Requested: {formatDateTime(b.rescheduleRequest.requestedPickupDate)} →{' '}
+                            {formatDateTime(b.rescheduleRequest.requestedReturnDate)}
+                          </span>
+                        </div>
+                        <span className="font-semibold text-[#2563EB]">
+                          Price Diff:{' '}
+                          {b.rescheduleRequest.priceDifference > 0
+                            ? `+${formatINR(b.rescheduleRequest.priceDifference)}`
+                            : b.rescheduleRequest.priceDifference < 0
+                              ? `-${formatINR(Math.abs(b.rescheduleRequest.priceDifference))}`
+                              : formatINR(0)}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button
                         type="button"
@@ -764,6 +791,17 @@ export const CustomerBookingsPage: React.FC = () => {
                           onClick={() => setReviewTarget(b)}
                         >
                           Review
+                        </Button>
+                      )}
+                      {isCustomerBookingReschedulable(b) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          leftIcon={<CalendarClock className="h-3.5 w-3.5" />}
+                          onClick={() => setRescheduleTarget(b)}
+                        >
+                          Reschedule Booking
                         </Button>
                       )}
                       {isCustomerBookingCancellable(b) && (
@@ -858,12 +896,54 @@ export const CustomerBookingsPage: React.FC = () => {
               couponCode={selected.couponCode}
             />
 
+            {selected.rescheduleHistory && selected.rescheduleHistory.length > 0 && (
+              <div data-testid="reschedule-history-section">
+                <h3 className="text-xs font-bold uppercase text-slate-500 mb-2">
+                  Rescheduling History ({selected.rescheduleHistory.length})
+                </h3>
+                <div className="space-y-2">
+                  {selected.rescheduleHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-xs space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <StatusBadge status={item.status} />
+                        <span className="text-slate-400">{formatDateTime(item.requestedAt)}</span>
+                      </div>
+                      <p className="text-slate-700 dark:text-slate-200">
+                        Requested: <strong>{formatDateTime(item.requestedPickupDate)}</strong> →{' '}
+                        <strong>{formatDateTime(item.requestedReturnDate)}</strong>
+                      </p>
+                      <p className="text-slate-500">
+                        Reason: {item.reason} • Original: {formatINR(item.originalTotalAmount)} → Revised:{' '}
+                        <strong>{formatINR(item.revisedTotalAmount)}</strong>
+                      </p>
+                      {item.resolutionNote && (
+                        <p className="text-slate-500 italic">{item.resolutionNote}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div>
               <h3 className="text-xs font-bold uppercase text-slate-500 mb-3">Booking Status Timeline</h3>
               <BookingTimeline events={selected.timeline} />
             </div>
 
             <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              {isCustomerBookingReschedulable(selected) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<CalendarClock className="h-3.5 w-3.5" />}
+                  onClick={() => setRescheduleTarget(selected)}
+                >
+                  Reschedule Booking
+                </Button>
+              )}
               {isCustomerBookingCancellable(selected) && (
                 <Button
                   variant="danger"
@@ -1015,6 +1095,31 @@ export const CustomerBookingsPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <BookingRescheduleModal
+        booking={rescheduleTarget}
+        vehicle={rescheduleTarget ? vehicles.find((v) => v.id === rescheduleTarget.vehicleId) || null : null}
+        onClose={() => setRescheduleTarget(null)}
+        onSubmitReschedule={async (target, newPickupDate, newReturnDate, reason) => {
+          const res = await bookingService.requestReschedule({
+            bookingId: target.id,
+            customerId,
+            actor: currentUser?.name || 'Customer',
+            newPickupDate,
+            newReturnDate,
+            reason,
+          });
+          if (!res.ok) {
+            const msg = res.error || 'Unable to submit rescheduling request.';
+            toast.error(msg);
+            throw new Error(msg);
+          }
+          toast.success(`Reschedule request submitted for ${target.referenceCode} (Status: PENDING).`);
+          setRescheduleTarget(null);
+          setSelected(null);
+          setReloadTick((t) => t + 1);
+        }}
+      />
 
       <BookingCancellationModal
         booking={cancelTarget}
