@@ -9,3 +9,10 @@ spring:
       ddl-auto: create-drop
   flyway:
     enabled: false
+
+app:
+  jwt:
+    secret: test-only-jwt-secret-key-at-least-32-bytes-long
+    access-token-ttl-seconds: 900
+    refresh-token-ttl-seconds: 604800
+    cookie-secure: false

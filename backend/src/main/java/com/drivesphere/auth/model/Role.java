@@ -1,0 +1,14 @@
+package com.drivesphere.auth.model;
+
+public enum Role {
+    CUSTOMER,
+    VEHICLE_OWNER,
+    FLEET_MANAGER,
+    BOOKING_MANAGER,
+    OPERATIONS_STAFF,
+    MAINTENANCE_MANAGER,
+    FINANCE_MANAGER,
+    CUSTOMER_SUPPORT,
+    ANALYTICS_MANAGER,
+    SUPER_ADMIN
+}
