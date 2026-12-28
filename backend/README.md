@@ -1,17 +1,24 @@
-# DriveSphere Backend (Future Phase)
+# DriveSphere Backend (Spring Boot + PostgreSQL)
 
-This directory is reserved for the future **Java Spring Boot + PostgreSQL** backend for DriveSphere (Project ID: `TCMAJA1289`).
+Project ID: `TCMAJA1289` | Base URL: `http://localhost:8080/api`
 
-## Planned Stack
+## Stack
+- Java 21 / Spring Boot 3.4.3
+- Spring Web, Data JPA, Validation, Actuator
+- PostgreSQL 16 + Flyway migrations
+- OpenAPI / Swagger UI (`/swagger-ui.html`)
 
-- Java 21+ / Spring Boot 3.x
-- Spring Web, Spring Data JPA, Spring Security (JWT)
-- PostgreSQL 16+
-- Flyway / Liquibase migrations
-- OpenAPI / Swagger documentation
-
-## Expected API Base Path
-
-`http://localhost:8080/api`
-
-See `../docs/API_CONTRACTS.md` and `../docs/BACKEND_INTEGRATION_GUIDE.md` for full endpoint contracts, security requirements, and database concurrency rules that the backend must enforce.
+## Local Setup
+1. Copy `backend/.env.example` to `backend/.env` and set `DB_PASSWORD`.
+2. Start PostgreSQL:
+   ```powershell
+   cd backend
+   docker compose up -d
+   ```
+3. Run the API:
+   ```powershell
+   mvn spring-boot:run
+   ```
+4. Verify:
+   - Health: `GET http://localhost:8080/api/health`
+   - Tests: `mvn test`
