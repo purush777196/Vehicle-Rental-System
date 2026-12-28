@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  BadgeCheck,
   Building2,
   CheckCircle2,
   FileCheck,
@@ -44,6 +45,8 @@ export const VehicleDetailsPage: React.FC = () => {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [ratingFilter, setRatingFilter] = useState<number | 'ALL'>('ALL');
+  const [reviewSort, setReviewSort] = useState<'newest' | 'highest' | 'lowest'>('newest');
 
   const loadVehicle = useCallback(async () => {
     if (!id) {
@@ -117,6 +120,17 @@ export const VehicleDetailsPage: React.FC = () => {
   const isCmp = compareVehicleIds.includes(vehicle.id);
   const owner = owners.find((o) => o.id === vehicle.ownerId);
   const vehicleReviews = reviews.filter((r) => r.vehicleId === vehicle.id);
+  const ratingCounts = [5, 4, 3, 2, 1].map((star) => ({
+    star,
+    count: vehicleReviews.filter((r) => Math.round(r.rating) === star).length,
+  }));
+  const filteredSortedReviews = [...vehicleReviews]
+    .filter((r) => (ratingFilter === 'ALL' ? true : Math.round(r.rating) === ratingFilter))
+    .sort((a, b) => {
+      if (reviewSort === 'highest') return b.rating - a.rating;
+      if (reviewSort === 'lowest') return a.rating - b.rating;
+      return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
+    });
   const similar = vehicles
     .filter((v) => v.category === vehicle.category && v.id !== vehicle.id && isApprovedActiveVehicle(v))
     .slice(0, 3);
@@ -312,27 +326,98 @@ export const VehicleDetailsPage: React.FC = () => {
             </div>
           </Card>
 
-          <Card className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
+          <Card className="space-y-4" data-testid="vehicle-reviews-section">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold">Customer Ratings & Reviews ({vehicleReviews.length})</h2>
               <RatingStars rating={vehicle.rating} count={vehicle.reviewCount} />
             </div>
-            {vehicleReviews.length === 0 ? (
-              <p className="text-xs text-slate-500">No written reviews yet for this unit.</p>
+
+            {/* Rating Distribution */}
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-4 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800" data-testid="rating-distribution">
+              <div className="sm:col-span-2 flex flex-col justify-center items-center sm:items-start gap-1">
+                <p className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+                  {vehicle.rating.toFixed(1)}
+                </p>
+                <RatingStars rating={vehicle.rating} count={vehicle.reviewCount} />
+              </div>
+              <div className="sm:col-span-3 space-y-1.5 text-[11px]">
+                {ratingCounts.map(({ star, count }) => {
+                  const pct = vehicleReviews.length > 0 ? Math.round((count / vehicleReviews.length) * 100) : 0;
+                  return (
+                    <div key={star} className="flex items-center gap-2">
+                      <span className="w-8 font-semibold text-slate-600 dark:text-slate-300">{star}★</span>
+                      <div className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-full bg-[#F59E0B] rounded-full" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="w-6 text-right text-slate-500 tabular-nums">{count}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Filter & Sort Controls */}
+            {vehicleReviews.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  aria-label="Filter vehicle reviews by rating"
+                  value={ratingFilter}
+                  onChange={(e) => setRatingFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                  className="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                >
+                  <option value="ALL">All Stars</option>
+                  {[5, 4, 3, 2, 1].map((s) => (
+                    <option key={s} value={s}>{s} Stars</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Sort vehicle reviews"
+                  value={reviewSort}
+                  onChange={(e) => setReviewSort(e.target.value as 'newest' | 'highest' | 'lowest')}
+                  className="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="highest">Highest Rated</option>
+                  <option value="lowest">Lowest Rated</option>
+                </select>
+              </div>
+            )}
+
+            {filteredSortedReviews.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                {vehicleReviews.length === 0 ? 'No written reviews yet for this unit.' : 'No reviews match the selected rating filter.'}
+              </p>
             ) : (
               <div className="space-y-3">
-                {vehicleReviews.map((rev) => (
-                  <div key={rev.id} className="border-b border-slate-100 dark:border-slate-800 pb-3 last:border-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-bold">{rev.customerName}</span>
-                        <span className="text-[11px] text-slate-400 ml-2">{formatDate(rev.createdAt)}</span>
+                {filteredSortedReviews.map((rev) => (
+                  <div key={rev.id} className="border-b border-slate-100 dark:border-slate-800 pb-3 last:border-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">{rev.customerName}</span>
+                        {rev.verifiedRental !== false && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                            <BadgeCheck className="h-3 w-3" /> Verified Rental
+                          </span>
+                        )}
+                        <span className="text-[11px] text-slate-400">
+                          {formatDate(rev.createdAt)}
+                          {rev.updatedAt ? ` (Edited ${formatDate(rev.updatedAt)})` : ''}
+                        </span>
                       </div>
                       <RatingStars rating={rev.rating} />
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{rev.comment}</p>
+                    {rev.title && <p className="text-xs font-bold text-slate-900 dark:text-white">{rev.title}</p>}
+                    <p className="text-xs text-slate-600 dark:text-slate-300">{rev.comment}</p>
+                    {rev.categoryRatings && (
+                      <div className="flex flex-wrap gap-3 text-[11px] text-slate-500">
+                        <span>Condition: {rev.categoryRatings.condition}/5</span>
+                        <span>Cleanliness: {rev.categoryRatings.cleanliness}/5</span>
+                        <span>Comfort: {rev.categoryRatings.comfort}/5</span>
+                        <span>Service: {rev.categoryRatings.serviceQuality}/5</span>
+                      </div>
+                    )}
                     {rev.ownerReply && (
-                      <p className="text-[11px] text-slate-500 bg-slate-50 dark:bg-slate-900 rounded-lg px-2.5 py-1.5 mt-2">
+                      <p className="text-[11px] text-slate-500 bg-slate-50 dark:bg-slate-900 rounded-lg px-2.5 py-1.5 mt-1">
                         <strong>Owner reply:</strong> {rev.ownerReply}
                       </p>
                     )}

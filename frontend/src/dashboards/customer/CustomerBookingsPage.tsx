@@ -36,6 +36,7 @@ import { useAppStore } from '../../store/appStore';
 import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
 import { bookingService, isCustomerBookingExtendable, isCustomerBookingReschedulable } from '../../services/bookingService';
 import { invoiceService } from '../../services/invoiceService';
+import { reviewService } from '../../services/reviewService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import type { Booking, BookingStatus, Vehicle } from '../../types/domain';
 import {
@@ -61,8 +62,8 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
 import { Pagination } from '../../components/ui/Pagination';
-import { RatingStars } from '../../components/ui/RatingStars';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { VehicleReviewModal } from '../../components/common/VehicleReviewModal';
 
 type BookingTab = 'ALL' | 'UPCOMING' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 type SortOption = 'newest' | 'oldest' | 'amount_desc' | 'amount_asc';
@@ -126,7 +127,7 @@ interface RebookValidationState {
 export const CustomerBookingsPage: React.FC = () => {
   const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
-  const { vehicles, addReview } = useMockRepository();
+  const { vehicles, reviews } = useMockRepository();
 
   const customerId = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
 
@@ -152,8 +153,6 @@ export const CustomerBookingsPage: React.FC = () => {
   const [extendTarget, setExtendTarget] = useState<Booking | null>(null);
   const [trackBookingId, setTrackBookingId] = useState<string | null>(null);
   const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
-  const [reviewRating, setReviewRating] = useState(5);
-  const [reviewComment, setReviewComment] = useState('');
   const [rebookState, setRebookState] = useState<RebookValidationState | null>(null);
 
   useEffect(() => {
@@ -821,17 +820,25 @@ export const CustomerBookingsPage: React.FC = () => {
                       >
                         Invoice
                       </Button>
-                      {b.status === 'COMPLETED' && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          leftIcon={<Star className="h-3.5 w-3.5" />}
-                          onClick={() => setReviewTarget(b)}
-                        >
-                          Review
-                        </Button>
-                      )}
+                      {b.status === 'COMPLETED' &&
+                        (reviews.some((r) => r.bookingId === b.id) ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-[#16A34A] text-xs font-semibold"
+                            data-testid={`reviewed-badge-${b.referenceCode}`}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Reviewed
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            leftIcon={<Star className="h-3.5 w-3.5" />}
+                            onClick={() => setReviewTarget(b)}
+                          >
+                            Write Review
+                          </Button>
+                        ))}
                       {isCustomerBookingReschedulable(b) && (
                         <Button
                           type="button"
@@ -1084,6 +1091,20 @@ export const CustomerBookingsPage: React.FC = () => {
               >
                 Download Invoice
               </Button>
+              {selected.status === 'COMPLETED' && !reviews.some((r) => r.bookingId === selected.id) && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Star className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    const target = selected;
+                    setSelected(null);
+                    setReviewTarget(target);
+                  }}
+                >
+                  Write Review
+                </Button>
+              )}
               <Button
                 size="sm"
                 leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
@@ -1294,57 +1315,32 @@ export const CustomerBookingsPage: React.FC = () => {
         }}
       />
 
-      <Modal
+      <VehicleReviewModal
         open={Boolean(reviewTarget)}
+        mode="create"
+        vehicleName={reviewTarget?.vehicleName || ''}
+        bookingRef={reviewTarget?.referenceCode}
         onClose={() => setReviewTarget(null)}
-        title={`Rate ${reviewTarget?.vehicleName}`}
-        size="sm"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setReviewTarget(null)}>
-              Close
-            </Button>
-            <Button
-              onClick={() => {
-                if (!reviewTarget || !reviewComment.trim()) {
-                  toast.error('Please write a short review comment.');
-                  return;
-                }
-                addReview({
-                  id: `rev-${Date.now()}`,
-                  vehicleId: reviewTarget.vehicleId,
-                  vehicleName: reviewTarget.vehicleName,
-                  bookingId: reviewTarget.id,
-                  customerId: reviewTarget.customerId,
-                  customerName: reviewTarget.customerName,
-                  rating: reviewRating,
-                  comment: reviewComment,
-                  createdAt: new Date().toISOString().slice(0, 10),
-                });
-                toast.success('Thank you! Your review is now live.');
-                setReviewComment('');
-                setReviewTarget(null);
-              }}
-            >
-              Submit Review
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <p className="text-xs font-semibold uppercase text-slate-500 mb-1.5">Your Rating</p>
-            <RatingStars rating={reviewRating} interactive onSelect={setReviewRating} />
-          </div>
-          <textarea
-            rows={4}
-            value={reviewComment}
-            onChange={(e) => setReviewComment(e.target.value)}
-            placeholder="Share vehicle condition, pickup experience, and highway comfort..."
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm"
-          />
-        </div>
-      </Modal>
+        onSubmit={async (values) => {
+          if (!reviewTarget) return;
+          const res = await reviewService.submitReview({
+            bookingId: reviewTarget.id,
+            customerId,
+            customerName: currentUser?.name || reviewTarget.customerName,
+            rating: values.rating,
+            categoryRatings: values.categoryRatings,
+            title: values.title,
+            comment: values.comment,
+          });
+          if (!res.ok) {
+            const msg = res.error || 'Unable to submit review.';
+            toast.error(msg);
+            throw new Error(msg);
+          }
+          toast.success('Thank you! Your verified rental review is now live.');
+          setReviewTarget(null);
+        }}
+      />
 
       <InvoicePreviewModal
         open={Boolean(invoiceBooking)}

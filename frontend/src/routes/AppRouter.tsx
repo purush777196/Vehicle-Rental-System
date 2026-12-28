@@ -38,6 +38,7 @@ const CustomerBrowsePage = lazy(() => import('../dashboards/customer/CustomerExt
 const CustomerFavoritesPage = lazy(() => import('../dashboards/customer/CustomerExtraPages').then((m) => ({ default: m.CustomerFavoritesPage })));
 const CustomerPaymentsPage = lazy(() => import('../dashboards/customer/CustomerExtraPages').then((m) => ({ default: m.CustomerPaymentsPage })));
 const CustomerInvoicesSection = lazy(() => import('../dashboards/customer/CustomerInvoicesSection').then((m) => ({ default: m.CustomerInvoicesSection })));
+const CustomerReviewsSection = lazy(() => import('../dashboards/customer/CustomerReviewsSection').then((m) => ({ default: m.CustomerReviewsSection })));
 const CustomerSupportPage = lazy(() => import('../dashboards/customer/CustomerExtraPages').then((m) => ({ default: m.CustomerSupportPage })));
 const CustomerProfilePage = lazy(() => import('../dashboards/customer/CustomerExtraPages').then((m) => ({ default: m.CustomerProfilePage })));
 
@@ -210,6 +211,7 @@ export const AppRoutes: React.FC = () => (
         <Route path="favorites" element={<CustomerFavoritesPage />} />
         <Route path="payments" element={<CustomerPaymentsPage />} />
         <Route path="invoices" element={<CustomerInvoicesSection />} />
+        <Route path="reviews" element={<CustomerReviewsSection />} />
         <Route path="support" element={<CustomerSupportPage />} />
         <Route path="profile" element={<CustomerProfilePage />} />
       </Route>

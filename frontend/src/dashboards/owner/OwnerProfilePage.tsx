@@ -23,6 +23,7 @@ import { Input } from '../../components/ui/Input';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { ownerService } from '../../services/ownerService';
+import { useMockRepository } from '../../mocks/mockRepository';
 import type { OwnerProfileUpdatePayload, VehicleOwner } from '../../types/domain';
 import { formatDate } from '../../utils/formatters';
 
@@ -106,6 +107,7 @@ function getInitials(name: string): string {
 }
 
 export const OwnerProfilePage: React.FC = () => {
+  const { vehicles, reviews, replyToReview } = useMockRepository();
   const [owner, setOwner] = useState<VehicleOwner | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -264,6 +266,8 @@ export const OwnerProfilePage: React.FC = () => {
   }
 
   const avatarSrc = isEditing ? watchedProfileImage : owner.profileImage;
+  const ownerVehicleIds = new Set(vehicles.filter((v) => v.ownerId === owner.id).map((v) => v.id));
+  const ownerReviews = reviews.filter((r) => ownerVehicleIds.has(r.vehicleId));
 
   return (
     <div className="space-y-6">
@@ -518,6 +522,58 @@ export const OwnerProfilePage: React.FC = () => {
           )}
         </Card>
       </div>
+
+      <Card className="space-y-4" data-testid="owner-reviews-panel">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Recent Customer Reviews ({ownerReviews.length})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Verified renter ratings and feedback synchronized across your fleet.
+            </p>
+          </div>
+        </div>
+        {ownerReviews.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            No customer reviews have been posted for your vehicles yet.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {ownerReviews.slice(0, 8).map((r) => (
+              <div key={r.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                <div className="flex flex-wrap justify-between gap-2 font-bold">
+                  <span>
+                    {r.vehicleName} • {r.customerName}
+                    {r.verifiedRental !== false ? ' (Verified)' : ''}
+                  </span>
+                  <span>{r.rating}★</span>
+                </div>
+                {r.title && <p className="font-semibold text-slate-900 dark:text-white">{r.title}</p>}
+                <p className="text-slate-600 dark:text-slate-300">{r.comment}</p>
+                <p className="text-[11px] text-slate-400">
+                  Submitted: {r.createdAt}
+                  {r.updatedAt ? ` • Updated: ${r.updatedAt}` : ''}
+                </p>
+                {r.ownerReply ? (
+                  <p className="text-[#2563EB] font-medium">Owner Reply: {r.ownerReply}</p>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      replyToReview(r.id, 'Thank you for riding with our fleet!');
+                      toast.success('Reply posted');
+                    }}
+                  >
+                    Post Thank-You Reply
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 };

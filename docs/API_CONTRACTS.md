@@ -205,6 +205,16 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - `GET /api/customers/me/invoices`: Lists invoices belonging strictly to the authenticated customer (`@PreAuthorize("hasRole('CUSTOMER')")`), returning itemized rental charges, taxes, discounts, separate security deposits, paid amount, and payment status (`PAID`, `UNPAID`, `PARTIALLY_PAID`) derived from authoritative payment ledger records.
 - `POST /api/customers/me/invoices`: Accepts `{ bookingId }`, enforces booking ownership and eligibility, prevents duplicate invoice generation per `bookingId` (`UNIQUE` constraint), assigns a server-generated unique `invoiceNumber`, and calculates all monetary totals server-side.
 
+## Pending Backend Integration: Customer Vehicle Ratings & Reviews (`/api/reviews`, `/api/customers/me/reviews`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot review controller. Frontend `reviewService` targets `/api/customers/me/reviews`, `/api/vehicles/{vehicleId}/reviews`, and `/api/reviews` when `VITE_USE_MOCK_API=false`, and persists demo reviews in `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoints & Guarantees
+- `GET /api/customers/me/reviews` and `GET /api/vehicles/{vehicleId}/reviews`: List customer-authored or vehicle-scoped reviews with category ratings, verified rental flag, timestamps (`createdAt`, `updatedAt`), and owner replies.
+- `POST /api/reviews`: Accepts `{ bookingId, rating, categoryRatings: { condition, cleanliness, comfort, serviceQuality }, title, comment }`.
+  - Enforce `@PreAuthorize("hasRole('CUSTOMER')")`, booking ownership, `COMPLETED` booking status eligibility, unique constraint on `reviews.booking_id` (one review per completed booking), `1..5` rating bounds, title (`3..80` chars) & comment (`10..500` chars) validation, and transactional recalculation of `vehicles.rating` and `vehicles.review_count`.
+- `PUT /api/reviews/{reviewId}` & `DELETE /api/reviews/{reviewId}`: Enforce author ownership (`review.customerId == principal.id`) and atomically recalculate the vehicle's average rating and review count.
+
 ## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.
