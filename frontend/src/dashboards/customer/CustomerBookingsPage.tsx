@@ -35,6 +35,7 @@ import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
 import { bookingService, isCustomerBookingExtendable, isCustomerBookingReschedulable } from '../../services/bookingService';
+import { invoiceService } from '../../services/invoiceService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import type { Booking, BookingStatus, Vehicle } from '../../types/domain';
 import {
@@ -44,6 +45,7 @@ import {
   type PriceCalculationResult,
 } from '../../utils/bookingCalculator';
 import { downloadBookingSummary } from '../../utils/bookingSummary';
+import { downloadInvoicePdf } from '../../utils/invoicePdf';
 import { isCustomerBookingCancellable } from '../../utils/cancellationPolicy';
 import { formatDateTime, formatINR } from '../../utils/formatters';
 import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
@@ -1065,6 +1067,22 @@ export const CustomerBookingsPage: React.FC = () => {
               </Button>
               <Button variant="outline" size="sm" onClick={() => setInvoiceBooking(selected)}>
                 Preview Invoice
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Download className="h-3.5 w-3.5" />}
+                onClick={async () => {
+                  const res = await invoiceService.generateInvoice(selected.id, customerId);
+                  if (!res.ok || !res.invoice) {
+                    toast.error(res.error || 'Unable to download invoice.');
+                    return;
+                  }
+                  const filename = downloadInvoicePdf(res.invoice);
+                  toast.success(`Downloaded ${filename}`);
+                }}
+              >
+                Download Invoice
               </Button>
               <Button
                 size="sm"

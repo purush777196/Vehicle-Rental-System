@@ -24,6 +24,7 @@ import {
   downloadPaymentReceipt,
   type NormalizedPaymentRow,
 } from '../../utils/paymentReceipt';
+import { CustomerInvoicesSection } from './CustomerInvoicesSection';
 import { InvoicePreviewModal } from '../../components/common/InvoicePreviewModal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/ui/Button';
@@ -677,6 +678,8 @@ export const CustomerPaymentsPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <CustomerInvoicesSection />
 
       <InvoicePreviewModal
         open={Boolean(invoiceBooking)}

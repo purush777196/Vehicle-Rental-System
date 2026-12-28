@@ -197,6 +197,14 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - `GET /api/customers/me/payments`: Returns the authenticated customer's payment & refund transactions (`SUCCESS`, `PENDING`, `FAILED`, `REFUNDED`), linked booking & vehicle breakdown (`baseAmount`, `addonsAmount`, `insuranceAmount`, `discountAmount`, `taxAmount`, `securityDeposit`, `refundAmount`), and supports search, status, date-range, sorting, and pagination parameters.
 - **Authenticated Ownership & PCI Hygiene:** Derive `customerId` strictly from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`). Never process real payment credentials or store sensitive card/bank tokens in client state or `localStorage`.
 
+## Pending Backend Integration: Customer Invoice Generation (`GET` / `POST /api/customers/me/invoices`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot invoice generation controller. Frontend `invoiceService` targets `/api/customers/me/invoices` and `/invoices/booking/{bookingId}` when `VITE_USE_MOCK_API=false`, and generates idempotent, clearly labeled demo invoices via `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoints & Guarantees
+- `GET /api/customers/me/invoices`: Lists invoices belonging strictly to the authenticated customer (`@PreAuthorize("hasRole('CUSTOMER')")`), returning itemized rental charges, taxes, discounts, separate security deposits, paid amount, and payment status (`PAID`, `UNPAID`, `PARTIALLY_PAID`) derived from authoritative payment ledger records.
+- `POST /api/customers/me/invoices`: Accepts `{ bookingId }`, enforces booking ownership and eligibility, prevents duplicate invoice generation per `bookingId` (`UNIQUE` constraint), assigns a server-generated unique `invoiceNumber`, and calculates all monetary totals server-side.
+
 ## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.
