@@ -556,3 +556,4 @@ export { OwnerDocumentsPage } from './OwnerDocumentsPage';
 export { OwnerVerificationStatusPage } from './OwnerVerificationStatusPage';
 export { OwnerVehicleCreatePage } from './OwnerVehicleCreatePage';
 export { OwnerVehicleEditPage } from './OwnerVehicleEditPage';
+export { OwnerVehicleImagesPage } from './OwnerVehicleImagesPage';
