@@ -11,6 +11,7 @@ import type {
   Branch,
   Coupon,
   CustomerInvoice,
+  CustomerNotificationPreferences,
   CustomerProfile,
   FaqItem,
   FleetTransferRequest,
@@ -226,8 +227,13 @@ export interface MockRepositoryState {
   deleteCustomerReview: (reviewId: string, customerId: string) => { ok: boolean; error?: string };
   replyToReview: (reviewId: string, reply: string) => void;
   markNotificationRead: (id: string) => void;
-  markAllNotificationsRead: () => void;
+  markAllNotificationsRead: (targetRole?: string) => void;
+  deleteNotification: (id: string) => void;
   addNotification: (notif: AppNotification) => void;
+  updateCustomerNotificationPreferences: (
+    customerId: string,
+    preferences: CustomerNotificationPreferences
+  ) => void;
   addCustomer: (customer: CustomerProfile) => void;
   updateCustomer: (id: string, patch: Partial<CustomerProfile>) => void;
   updateOwner: (id: string, patch: Partial<VehicleOwner>) => void;
@@ -1640,13 +1646,39 @@ export const useMockRepository = create<MockRepositoryState>()(
           notifications: state.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
         })),
 
-      markAllNotificationsRead: () =>
+      markAllNotificationsRead: (targetRole) =>
         set((state) => ({
-          notifications: state.notifications.map((n) => ({ ...n, read: true })),
+          notifications: state.notifications.map((n) => {
+            if (!targetRole) return { ...n, read: true };
+            if (n.targetRole === 'ALL' || n.targetRole === targetRole) {
+              return { ...n, read: true };
+            }
+            return n;
+          }),
+        })),
+
+      deleteNotification: (id) =>
+        set((state) => ({
+          notifications: state.notifications.filter((n) => n.id !== id),
         })),
 
       addNotification: (notif) =>
         set((state) => ({ notifications: [notif, ...state.notifications] })),
+
+      updateCustomerNotificationPreferences: (customerId, preferences) =>
+        set((state) => ({
+          customers: state.customers.map((c) =>
+            c.id === customerId
+              ? {
+                  ...c,
+                  notificationPreferences: {
+                    ...preferences,
+                    updatedAt: new Date().toISOString(),
+                  },
+                }
+              : c
+          ),
+        })),
 
       addCustomer: (customer) =>
         set((state) => ({

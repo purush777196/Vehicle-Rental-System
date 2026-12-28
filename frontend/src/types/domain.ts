@@ -158,6 +158,23 @@ export interface CustomerProfile {
   loyaltyTier: 'SILVER' | 'GOLD' | 'PLATINUM';
   status: 'ACTIVE' | 'SUSPENDED';
   savedPaymentMasks: string[];
+  notificationPreferences?: CustomerNotificationPreferences;
+}
+
+export interface CustomerNotificationPreferences {
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  inAppEnabled: boolean;
+  categories: {
+    bookingUpdates: boolean;
+    paymentUpdates: boolean;
+    cancellationUpdates: boolean;
+    reschedulingUpdates: boolean;
+    extensionUpdates: boolean;
+    vehicleReminders: boolean;
+    promotionalOffers: boolean;
+  };
+  updatedAt?: string;
 }
 
 export interface CustomerProfileUpdatePayload {
@@ -574,12 +591,26 @@ export interface VehicleReview {
   ownerReply?: string;
 }
 
+export type NotificationCategory =
+  | 'BOOKING'
+  | 'PAYMENT'
+  | 'CANCELLATION'
+  | 'RESCHEDULING'
+  | 'EXTENSION'
+  | 'VEHICLE_REMINDER'
+  | 'PROMOTION'
+  | 'MAINTENANCE'
+  | 'SYSTEM'
+  | 'SUPPORT'
+  | 'ALERT';
+
 export interface AppNotification {
   id: string;
   title: string;
   message: string;
-  category: 'BOOKING' | 'PAYMENT' | 'MAINTENANCE' | 'SYSTEM' | 'SUPPORT' | 'ALERT';
+  category: NotificationCategory;
   targetRole: string;
+  customerId?: string;
   read: boolean;
   createdAt: string;
   actionPath?: string;

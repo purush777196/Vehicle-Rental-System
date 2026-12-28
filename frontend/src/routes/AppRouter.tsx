@@ -41,6 +41,8 @@ const CustomerInvoicesSection = lazy(() => import('../dashboards/customer/Custom
 const CustomerReviewsSection = lazy(() => import('../dashboards/customer/CustomerReviewsSection').then((m) => ({ default: m.CustomerReviewsSection })));
 const CustomerSupportPage = lazy(() => import('../dashboards/customer/CustomerExtraPages').then((m) => ({ default: m.CustomerSupportPage })));
 const CustomerProfilePage = lazy(() => import('../dashboards/customer/CustomerExtraPages').then((m) => ({ default: m.CustomerProfilePage })));
+const CustomerNotificationsPage = lazy(() => import('../dashboards/customer/CustomerNotificationsPage').then((m) => ({ default: m.CustomerNotificationsPage })));
+const CustomerNotificationPreferencesPage = lazy(() => import('../dashboards/customer/CustomerNotificationPreferencesPage').then((m) => ({ default: m.CustomerNotificationPreferencesPage })));
 
 const OwnerOverviewPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerOverviewPage })));
 const OwnerVehiclesPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehiclesPage })));
@@ -210,6 +212,8 @@ export const AppRoutes: React.FC = () => (
         <Route path="payments" element={<CustomerPaymentsPage />} />
         <Route path="invoices" element={<CustomerInvoicesSection />} />
         <Route path="reviews" element={<CustomerReviewsSection />} />
+        <Route path="notifications" element={<CustomerNotificationsPage />} />
+        <Route path="notification-preferences" element={<CustomerNotificationPreferencesPage />} />
         <Route path="support" element={<CustomerSupportPage />} />
         <Route path="profile" element={<CustomerProfilePage />} />
       </Route>

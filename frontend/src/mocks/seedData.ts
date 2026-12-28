@@ -572,26 +572,98 @@ export const SEED_REVIEWS: VehicleReview[] = SEED_VEHICLES.slice(0, 18).map((v, 
   ownerReply: idx % 3 === 0 ? 'Thank you for choosing our fleet! Look forward to hosting your next trip.' : undefined,
 }));
 
-export const SEED_NOTIFICATIONS: AppNotification[] = Array.from({ length: 20 }, (_, idx) => {
-  const categories: AppNotification['category'][] = ['BOOKING', 'PAYMENT', 'MAINTENANCE', 'SYSTEM', 'SUPPORT', 'ALERT'];
-  const cat = categories[idx % categories.length];
-  return {
-    id: `notif-${String(idx + 1).padStart(3, '0')}`,
-    title: `${cat} Update #${idx + 1}`,
-    message:
-      cat === 'BOOKING'
-        ? `Reservation ${SEED_BOOKINGS[idx].referenceCode} requires review or handover action.`
-        : cat === 'MAINTENANCE'
-          ? `${SEED_VEHICLES[idx].name} (${SEED_VEHICLES[idx].registrationNumber}) is due for scheduled inspection.`
-          : cat === 'PAYMENT'
-            ? `Simulated settlement of ₹${SEED_BOOKINGS[idx].totalAmount.toLocaleString('en-IN')} processed.`
-            : `Platform notice: Demo mode active with full local persistence.`,
-    category: cat,
-    targetRole: 'ALL',
-    read: idx > 6,
-    createdAt: `2026-12-${String(10 + (idx % 8)).padStart(2, '0')}T09:15:00.000Z`,
-  };
-});
+export const SEED_NOTIFICATIONS: AppNotification[] = [
+  {
+    id: 'notif-001',
+    title: 'Booking Confirmed',
+    message: `Reservation ${SEED_BOOKINGS[0].referenceCode} for ${SEED_BOOKINGS[0].vehicleName} is confirmed. Handover OTP: ${SEED_BOOKINGS[0].otpCode}.`,
+    category: 'BOOKING',
+    targetRole: 'CUSTOMER',
+    read: false,
+    createdAt: '2026-12-28T09:30:00.000Z',
+    actionPath: '/customer/bookings',
+  },
+  {
+    id: 'notif-002',
+    title: 'Payment Receipt Generated',
+    message: `Simulated INR payment of ₹${SEED_BOOKINGS[0].totalAmount.toLocaleString('en-IN')} succeeded. GST invoice is ready to view.`,
+    category: 'PAYMENT',
+    targetRole: 'CUSTOMER',
+    read: false,
+    createdAt: '2026-12-28T08:45:00.000Z',
+    actionPath: '/customer/payments',
+  },
+  {
+    id: 'notif-003',
+    title: 'Cancellation & Refund Update',
+    message: `Booking ${SEED_BOOKINGS[8].referenceCode} cancellation processed. Refundable amount credited in demo mode.`,
+    category: 'CANCELLATION',
+    targetRole: 'CUSTOMER',
+    read: false,
+    createdAt: '2026-12-27T17:15:00.000Z',
+    actionPath: '/customer/bookings',
+  },
+  {
+    id: 'notif-004',
+    title: 'Rescheduling Request Approved',
+    message: `Your pickup window for ${SEED_BOOKINGS[1].referenceCode} has been updated. Review your revised schedule.`,
+    category: 'RESCHEDULING',
+    targetRole: 'CUSTOMER',
+    read: false,
+    createdAt: '2026-12-27T14:20:00.000Z',
+    actionPath: '/customer/bookings',
+  },
+  {
+    id: 'notif-005',
+    title: 'Rental Extension Confirmed',
+    message: `Return time for ${SEED_BOOKINGS[3].referenceCode} has been extended. Updated INR breakdown is available.`,
+    category: 'EXTENSION',
+    targetRole: 'CUSTOMER',
+    read: false,
+    createdAt: '2026-12-26T19:05:00.000Z',
+    actionPath: '/customer/bookings',
+  },
+  {
+    id: 'notif-006',
+    title: 'Upcoming Vehicle Pickup Reminder',
+    message: `Reminder: ${SEED_VEHICLES[0].name} (${SEED_VEHICLES[0].registrationNumber}) pickup is scheduled tomorrow at ${SEED_VEHICLES[0].locationName}. Bring your original DL.`,
+    category: 'VEHICLE_REMINDER',
+    targetRole: 'CUSTOMER',
+    read: true,
+    createdAt: '2026-12-26T10:00:00.000Z',
+    actionPath: '/customer/bookings',
+  },
+  {
+    id: 'notif-007',
+    title: 'Weekend Offer: 15% Off Road Trips',
+    message: 'Apply coupon WEEKEND15 at checkout for 15% off on 3+ day SUV and EV bookings across India.',
+    category: 'PROMOTION',
+    targetRole: 'CUSTOMER',
+    read: true,
+    createdAt: '2026-12-25T11:30:00.000Z',
+    actionPath: '/customer/browse',
+  },
+  ...Array.from({ length: 13 }, (_, idx) => {
+    const categories: AppNotification['category'][] = ['BOOKING', 'PAYMENT', 'MAINTENANCE', 'SYSTEM', 'SUPPORT', 'ALERT'];
+    const cat = categories[idx % categories.length];
+    return {
+      id: `notif-${String(idx + 8).padStart(3, '0')}`,
+      title: `${cat} Update #${idx + 8}`,
+      message:
+        cat === 'BOOKING'
+          ? `Reservation ${SEED_BOOKINGS[idx + 2].referenceCode} requires review or handover action.`
+          : cat === 'MAINTENANCE'
+            ? `${SEED_VEHICLES[idx + 2].name} (${SEED_VEHICLES[idx + 2].registrationNumber}) is due for scheduled inspection.`
+            : cat === 'PAYMENT'
+              ? `Simulated settlement of ₹${SEED_BOOKINGS[idx + 2].totalAmount.toLocaleString('en-IN')} processed.`
+              : `Platform notice: Demo mode active with full local persistence.`,
+      category: cat,
+      targetRole: 'ALL',
+      read: idx > 1,
+      createdAt: `2026-12-${String(10 + (idx % 12)).padStart(2, '0')}T09:15:00.000Z`,
+    };
+  }),
+];
 
 export const SEED_COUPONS: Coupon[] = [
   { id: 'cpn-1', code: 'DRIVE10', description: '10% off on all SUV & Sedan bookings', discountType: 'PERCENT', discountValue: 10, minOrderAmount: 2500, maxDiscount: 1500, validUntil: '2027-03-31', usageCount: 142, usageLimit: 500, active: true },

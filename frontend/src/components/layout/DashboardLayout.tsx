@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import * as LucideIcons from 'lucide-react';
 import {
   Bell,
+  Check,
   ChevronRight,
   LogOut,
   Menu,
@@ -13,6 +14,7 @@ import {
   Search,
   Settings,
   Sun,
+  Trash2,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../common/BrandLogo';
@@ -24,7 +26,13 @@ import { ROLE_DEFINITIONS, type UserRole } from '../../config/roles';
 import { useAppStore } from '../../store/appStore';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { authService } from '../../services/authService';
+import {
+  CUSTOMER_NOTIFICATION_CATEGORY_META,
+  filterCustomerNotifications,
+  notificationService,
+} from '../../services/notificationService';
 import { ENV } from '../../config/env';
+import { formatDateTime } from '../../utils/formatters';
 import { toast } from 'sonner';
 
 function renderNavIcon(iconName: string) {
@@ -35,17 +43,27 @@ function renderNavIcon(iconName: string) {
 export const DashboardLayout: React.FC<{ role: UserRole }> = ({ role }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'ALL' | 'UNREAD' | 'READ'>('ALL');
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const { theme, toggleTheme, currentUser, sidebarCollapsed, setSidebarCollapsed, globalSearchQuery, setGlobalSearchQuery, logout } =
     useAppStore();
-  const { notifications, markNotificationRead, markAllNotificationsRead, resetDemoData } = useMockRepository();
+  const { notifications, resetDemoData } = useMockRepository();
   const location = useLocation();
   const navigate = useNavigate();
 
   const navItems = DASHBOARD_NAVIGATION[role];
   const roleDef = ROLE_DEFINITIONS[role];
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const scopedNotifications =
+    role === 'CUSTOMER'
+      ? filterCustomerNotifications(notifications, currentUser?.id)
+      : notifications;
+  const unreadCount = scopedNotifications.filter((n) => !n.read).length;
+  const filteredDropdownNotifications = scopedNotifications.filter((n) => {
+    if (notifFilter === 'UNREAD') return !n.read;
+    if (notifFilter === 'READ') return n.read;
+    return true;
+  });
 
   const segments = location.pathname.split('/').filter(Boolean);
 
@@ -209,47 +227,138 @@ export const DashboardLayout: React.FC<{ role: UserRole }> = ({ role }) => {
               <button
                 type="button"
                 onClick={() => setNotifOpen(!notifOpen)}
-                aria-label="Notifications"
+                aria-label={`Notifications (${unreadCount} unread)`}
+                aria-expanded={notifOpen}
                 className="relative p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#DC2626]" />
+                  <span
+                    data-testid="notification-unread-badge"
+                    className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center leading-none"
+                  >
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-elevated z-50 overflow-hidden">
-                  <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                      Notifications ({unreadCount} unread)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={markAllNotificationsRead}
-                      className="text-xs font-semibold text-[#2563EB] hover:underline"
-                    >
-                      Mark all read
-                    </button>
-                  </div>
-                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-                    {notifications.slice(0, 8).map((n) => (
+                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-elevated z-50 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        Notifications ({unreadCount} unread)
+                      </span>
                       <button
-                        key={n.id}
                         type="button"
-                        onClick={() => markNotificationRead(n.id)}
-                        className={`w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 ${
-                          !n.read ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
-                        }`}
+                        disabled={unreadCount === 0}
+                        onClick={() => {
+                          void notificationService.markAllRead(role === 'CUSTOMER' ? 'CUSTOMER' : undefined);
+                          toast.success('All notifications marked as read');
+                        }}
+                        className="text-xs font-semibold text-[#2563EB] hover:underline disabled:opacity-40 disabled:no-underline"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</span>
-                          {!n.read && <span className="h-2 w-2 rounded-full bg-[#2563EB]" />}
-                        </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{n.message}</p>
+                        Mark all read
                       </button>
-                    ))}
+                    </div>
+                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl">
+                      {(['ALL', 'UNREAD', 'READ'] as const).map((tab) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setNotifFilter(tab)}
+                          className={`flex-1 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                            notifFilter === tab
+                              ? 'bg-white dark:bg-[#0F172A] text-[#2563EB] shadow-sm'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {tab === 'ALL'
+                            ? `All (${scopedNotifications.length})`
+                            : tab === 'UNREAD'
+                              ? `Unread (${unreadCount})`
+                              : `Read (${scopedNotifications.length - unreadCount})`}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredDropdownNotifications.length === 0 ? (
+                      <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                        No {notifFilter === 'ALL' ? '' : notifFilter.toLowerCase() + ' '}notifications to show.
+                      </div>
+                    ) : (
+                      filteredDropdownNotifications.slice(0, 8).map((n) => {
+                        const meta = CUSTOMER_NOTIFICATION_CATEGORY_META[n.category];
+                        return (
+                          <div
+                            key={n.id}
+                            className={`px-4 py-3 space-y-1.5 ${
+                              !n.read ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                {!n.read && <span className="h-2 w-2 rounded-full bg-[#2563EB] shrink-0" />}
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${meta.badgeClass}`}>
+                                  {meta.label}
+                                </span>
+                                <span className="text-[10px] text-slate-400">
+                                  {formatDateTime(n.createdAt)}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {!n.read && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Mark ${n.title} as read`}
+                                    onClick={() => {
+                                      void notificationService.markRead(n.id);
+                                      toast.success('Notification marked as read');
+                                    }}
+                                    className="p-1 rounded-lg text-[#2563EB] hover:bg-blue-100 dark:hover:bg-blue-900/40"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${n.title}`}
+                                  onClick={() => {
+                                    void notificationService.deleteNotification(n.id);
+                                    toast.success('Notification deleted');
+                                  }}
+                                  className="p-1 rounded-lg text-slate-400 hover:text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                            <p className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{n.message}</p>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                  {role === 'CUSTOMER' && (
+                    <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-center justify-between gap-2 text-xs">
+                      <Link
+                        to="/customer/notifications"
+                        onClick={() => setNotifOpen(false)}
+                        className="font-semibold text-[#2563EB] hover:underline"
+                      >
+                        View All Notifications
+                      </Link>
+                      <Link
+                        to="/customer/notification-preferences"
+                        onClick={() => setNotifOpen(false)}
+                        className="font-semibold text-slate-600 dark:text-slate-300 hover:text-[#2563EB]"
+                      >
+                        Preferences
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
