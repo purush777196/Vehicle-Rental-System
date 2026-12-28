@@ -18,7 +18,7 @@ import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import type { InspectionRecord } from '../../types/domain';
 import { calculateLateFee } from '../../utils/bookingCalculator';
-import { computeOperationsOverviewMetrics } from '../../utils/operationsMetrics';
+import { computeOperationsOverviewMetrics, groupPickupsByDate, type PickupScheduleFilter } from '../../utils/operationsMetrics';
 import { formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
@@ -89,6 +89,8 @@ export const OperationsPickupsPage: React.FC = () => {
   const eligible = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
 
   const [selectedId, setSelectedId] = useState(eligible[0]?.id || '');
+  const [scheduleFilter, setScheduleFilter] = useState<PickupScheduleFilter>('ALL');
+  const scheduleGroups = groupPickupsByDate(bookings, scheduleFilter);
   const booking = eligible.find((b) => b.id === selectedId) || eligible[0];
   const vehicle = vehicles.find((v) => v.id === booking?.vehicleId);
 
@@ -162,7 +164,7 @@ export const OperationsPickupsPage: React.FC = () => {
               >
                 {eligible.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.referenceCode} — {b.vehicleName} ({b.customerName})
+                    {b.referenceCode} — {b.vehicleName} ({b.customerName}) • {formatDateTime(b.pickupDate)}
                   </option>
                 ))}
               </select>
@@ -208,6 +210,7 @@ export const OperationsPickupsPage: React.FC = () => {
               <p><strong>Booking:</strong> {booking.referenceCode}</p>
               <p><strong>Renter:</strong> {booking.customerName} ({booking.customerPhone})</p>
               <p><strong>Vehicle:</strong> {booking.vehicleName} ({booking.vehicleRegistration})</p>
+              <p><strong>Pickup Schedule:</strong> {formatDateTime(booking.pickupDate)}</p>
               <p><strong>Security Deposit Held:</strong> {formatINR(booking.securityDeposit)}</p>
               <p className="text-slate-500 pt-2">
                 By signing digitally, the renter acknowledges vehicle condition, traffic challan responsibility, and return schedule ({formatDateTime(booking.returnDate)}).
@@ -216,6 +219,68 @@ export const OperationsPickupsPage: React.FC = () => {
           </Card>
         </form>
       )}
+
+      <Card className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold">Date-Wise Pickup Schedule</h2>
+            <p className="text-xs text-slate-500">Select a scheduled handover to load it into the inspection form above.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {(['ALL', 'TODAY', 'UPCOMING'] as const).map((filterKey) => (
+              <Button
+                key={filterKey}
+                type="button"
+                size="sm"
+                variant={scheduleFilter === filterKey ? 'primary' : 'outline'}
+                onClick={() => setScheduleFilter(filterKey)}
+              >
+                {filterKey === 'ALL' ? 'All' : filterKey === 'TODAY' ? 'Today' : 'Upcoming'}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {scheduleGroups.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4 text-center">No pickups scheduled for the selected filter.</p>
+        ) : (
+          <div className="space-y-4">
+            {scheduleGroups.map((group) => (
+              <div key={group.dateKey} className="space-y-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {group.dateLabel} ({group.bookings.length})
+                </h3>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
+                  {group.bookings.map((b) => (
+                    <div
+                      key={b.id}
+                      className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                        <p className="text-slate-500">
+                          {b.customerName} • Pickup: {formatDateTime(b.pickupDate)} • {b.pickupLocation}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 self-start sm:self-center">
+                        <StatusBadge status={b.status} />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={booking?.id === b.id ? 'primary' : 'outline'}
+                          onClick={() => setSelectedId(b.id)}
+                        >
+                          {booking?.id === b.id ? 'Selected' : 'Select'}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 };

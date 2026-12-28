@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { computeOperationsOverviewMetrics, isOverdueReturn } from '../utils/operationsMetrics';
-import { OperationsOverviewPage } from '../dashboards/operations/OperationsPages';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { computeOperationsOverviewMetrics, groupPickupsByDate, isOverdueReturn } from '../utils/operationsMetrics';
+import { OperationsOverviewPage, OperationsPickupsPage } from '../dashboards/operations/OperationsPages';
 import { useMockRepository } from '../mocks/mockRepository';
 import type { Booking } from '../types/domain';
 
@@ -116,5 +116,43 @@ describe('OperationsOverviewPage', () => {
     expect(screen.getByText(/DS-1001/)).toBeInTheDocument();
     expect(screen.queryByText(/9988/)).not.toBeInTheDocument();
     expect(screen.queryByText(/OTP:/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('groupPickupsByDate & OperationsPickupsPage', () => {
+  const refDate = new Date('2026-12-28T12:00:00.000Z');
+
+  it('groups eligible pickups by date and supports TODAY / UPCOMING filters', () => {
+    const bookings: Booking[] = [
+      makeBooking({ id: '1', referenceCode: 'DS-101', status: 'CONFIRMED', pickupDate: '2026-12-28T09:00:00.000Z' }),
+      makeBooking({ id: '2', referenceCode: 'DS-102', status: 'READY_FOR_PICKUP', pickupDate: '2026-12-29T10:00:00.000Z' }),
+      makeBooking({ id: '3', referenceCode: 'DS-103', status: 'CANCELLED', pickupDate: '2026-12-28T11:00:00.000Z' }),
+    ];
+
+    const allGroups = groupPickupsByDate(bookings, 'ALL', refDate);
+    expect(allGroups).toHaveLength(2);
+    expect(allGroups[0].isToday).toBe(true);
+    expect(allGroups[0].bookings[0].referenceCode).toBe('DS-101');
+    expect(allGroups[1].isToday).toBe(false);
+    expect(allGroups[1].bookings[0].referenceCode).toBe('DS-102');
+
+    const todayGroups = groupPickupsByDate(bookings, 'TODAY', refDate);
+    expect(todayGroups).toHaveLength(1);
+    expect(todayGroups[0].bookings).toHaveLength(1);
+
+    const upcomingGroups = groupPickupsByDate(bookings, 'UPCOMING', refDate);
+    expect(upcomingGroups).toHaveLength(1);
+    expect(upcomingGroups[0].bookings[0].referenceCode).toBe('DS-102');
+  });
+
+  it('renders Date-Wise Pickup Schedule empty state and filter buttons', () => {
+    useMockRepository.setState({ bookings: [], vehicles: [] });
+    render(<OperationsPickupsPage />);
+
+    expect(screen.getByText('Date-Wise Pickup Schedule')).toBeInTheDocument();
+    expect(screen.getByText('No pickups scheduled for the selected filter.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(screen.getByText('No pickups scheduled for the selected filter.')).toBeInTheDocument();
   });
 });
