@@ -48,6 +48,7 @@ const OwnerEarningsPage = lazy(() => import('../dashboards/owner/OwnerPages').th
 const OwnerProfilePage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerProfilePage })));
 const OwnerOnboardingPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerOnboardingPage })));
 const OwnerDocumentsPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerDocumentsPage })));
+const OwnerVerificationStatusPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVerificationStatusPage })));
 
 const FleetOverviewPage = lazy(() => import('../dashboards/fleet/FleetPages').then((m) => ({ default: m.FleetOverviewPage })));
 const FleetInventoryPage = lazy(() => import('../dashboards/fleet/FleetPages').then((m) => ({ default: m.FleetInventoryPage })));
@@ -221,6 +222,7 @@ export const AppRoutes: React.FC = () => (
         <Route path="profile" element={<OwnerProfilePage />} />
         <Route path="onboarding" element={<OwnerOnboardingPage />} />
         <Route path="documents" element={<OwnerDocumentsPage />} />
+        <Route path="verification" element={<OwnerVerificationStatusPage />} />
       </Route>
 
       {/* Dashboard 3: Fleet Manager */}
