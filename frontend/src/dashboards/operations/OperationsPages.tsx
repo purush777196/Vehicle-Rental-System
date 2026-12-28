@@ -107,6 +107,12 @@ export const OperationsPickupsPage: React.FC = () => {
   const [fuel, setFuel] = useState(90);
   const [damageNote, setDamageNote] = useState('');
   const [signature, setSignature] = useState('');
+  const [handoverChecklist, setHandoverChecklist] = useState({
+    keysHandedOver: false,
+    documentsProvided: false,
+    conditionInfoShared: false,
+  });
+  const completedChecklistCount = Object.values(handoverChecklist).filter(Boolean).length;
 
   const handleCompleteHandover = (e: React.FormEvent) => {
     e.preventDefault();
@@ -277,6 +283,44 @@ export const OperationsPickupsPage: React.FC = () => {
                 >
                   {dlVerified ? 'Verification Completed' : 'Mark Verification Completed'}
                 </Button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 bg-slate-50/70 dark:bg-slate-900/50">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-bold">Pickup Handover Checklist</h4>
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {completedChecklistCount}/3 completed
+                </span>
+              </div>
+              <div className="space-y-2 text-xs">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={handoverChecklist.keysHandedOver}
+                    onChange={(e) => setHandoverChecklist((prev) => ({ ...prev, keysHandedOver: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Vehicle keys handed over.
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={handoverChecklist.documentsProvided}
+                    onChange={(e) => setHandoverChecklist((prev) => ({ ...prev, documentsProvided: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Vehicle documents provided.
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={handoverChecklist.conditionInfoShared}
+                    onChange={(e) => setHandoverChecklist((prev) => ({ ...prev, conditionInfoShared: e.target.checked }))}
+                    className="accent-[#2563EB]"
+                  />
+                  Customer received vehicle condition information.
+                </label>
               </div>
             </div>
 
