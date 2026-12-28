@@ -38,10 +38,25 @@ const OWNER_CHART_DATA = [
 
 export const OwnerOverviewPage: React.FC = () => {
   const { vehicles, bookings, owners, transitionBookingStatus } = useMockRepository();
-  const owner = owners[0];
-  const myVehicles = vehicles.filter((v) => v.ownerId === owner.id && !v.archived);
-  const myBookings = bookings.filter((b) => b.ownerId === owner.id);
+  const userEmail = useAppStore((s) => s.currentUser?.email);
+  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
+  const myVehicles = owner ? vehicles.filter((v) => v.ownerId === owner.id && !v.archived) : [];
+  const myBookings = owner ? bookings.filter((b) => b.ownerId === owner.id) : [];
+  const today = new Date().toISOString().slice(0, 10);
   const pendingRequests = myBookings.filter((b) => b.status === 'PENDING');
+  const upcomingBookings = myBookings.filter(
+    (b) => (b.status === 'PENDING' || b.status === 'CONFIRMED') && b.pickupDate >= today
+  );
+  const activeVehicles = myVehicles.filter((v) => v.approvalStatus === 'APPROVED').length;
+  const pendingVehicles = myVehicles.filter((v) => v.approvalStatus === 'PENDING').length;
+
+  if (!owner) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Owner Dashboard" subtitle="No owner profile found." />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -51,12 +66,12 @@ export const OwnerOverviewPage: React.FC = () => {
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
-        <StatCard title="Listed" value={myVehicles.length} icon={<CarFront className="h-5 w-5" />} />
-        <StatCard title="Active" value={myVehicles.filter((v) => v.approvalStatus === 'APPROVED').length} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
-        <StatCard title="Pending Approval" value={myVehicles.filter((v) => v.approvalStatus === 'PENDING').length} accentColor="amber" icon={<ClipboardList className="h-5 w-5" />} />
-        <StatCard title="Available" value={myVehicles.filter((v) => v.status === 'AVAILABLE').length} accentColor="blue" icon={<CarFront className="h-5 w-5" />} />
-        <StatCard title="Rented" value={myVehicles.filter((v) => v.status === 'RENTED').length} accentColor="slate" icon={<CarFront className="h-5 w-5" />} />
-        <StatCard title="Monthly Earnings" value={formatINR(108500, true)} accentColor="green" icon={<IndianRupee className="h-5 w-5" />} />
+        <StatCard title="Total Vehicles" value={myVehicles.length} icon={<CarFront className="h-5 w-5" />} />
+        <StatCard title="Active Vehicles" value={activeVehicles} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
+        <StatCard title="Pending Vehicles" value={pendingVehicles} accentColor="amber" icon={<ClipboardList className="h-5 w-5" />} />
+        <StatCard title="Total Bookings" value={myBookings.length} accentColor="blue" icon={<ClipboardList className="h-5 w-5" />} />
+        <StatCard title="Upcoming Bookings" value={upcomingBookings.length} accentColor="slate" icon={<CarFront className="h-5 w-5" />} />
+        <StatCard title="Total Earnings" value={formatINR(owner.totalEarnings, true)} accentColor="green" icon={<IndianRupee className="h-5 w-5" />} />
         <StatCard title="Pending Payout" value={formatINR(owner.pendingPayout)} accentColor="amber" icon={<Wallet className="h-5 w-5" />} />
       </div>
 
