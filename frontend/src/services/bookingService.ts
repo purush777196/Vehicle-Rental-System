@@ -66,6 +66,16 @@ export const bookingService = {
     return useMockRepository.getState().bookings;
   },
 
+  async listCustomerBookings(customerId: string): Promise<Booking[]> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.get<Booking[]>('/customers/me/bookings');
+      return data;
+    }
+    return useMockRepository
+      .getState()
+      .bookings.filter((b) => b.customerId === customerId);
+  },
+
   async createBooking(booking: Booking): Promise<CreateBookingResult> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.post<Booking>('/bookings', booking);
