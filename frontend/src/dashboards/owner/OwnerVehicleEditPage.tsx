@@ -12,9 +12,8 @@ import { Input } from '../../components/ui/Input';
 import { ownerService } from '../../services/ownerService';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
-import type { FuelType, TransmissionType, Vehicle, VehicleCategory } from '../../types/domain';
-
-const CATEGORIES: VehicleCategory[] = ['CAR', 'BIKE', 'SCOOTER', 'SUV', 'LUXURY', 'EV', 'VAN', 'PICKUP'];
+import { VEHICLE_CATEGORIES } from '../../config/vehicleCategories';
+import type { FuelType, TransmissionType, Vehicle } from '../../types/domain';
 const FUEL_TYPES: FuelType[] = ['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG'];
 const TRANSMISSIONS: TransmissionType[] = ['MANUAL', 'AUTOMATIC', 'CVT'];
 const currentYear = new Date().getFullYear();
@@ -171,8 +170,8 @@ export const OwnerVehicleEditPage: React.FC = () => {
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
                 {...register('category')}
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                {VEHICLE_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>{c.label}</option>
                 ))}
               </select>
             </div>
