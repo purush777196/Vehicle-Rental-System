@@ -469,16 +469,28 @@ export interface SupportTicket {
   messages: SupportMessage[];
 }
 
+export interface ReviewCategoryRatings {
+  condition: number;
+  cleanliness: number;
+  comfort: number;
+  serviceQuality: number;
+}
+
 export interface VehicleReview {
   id: string;
   vehicleId: string;
   vehicleName: string;
   bookingId: string;
+  bookingRef?: string;
   customerId: string;
   customerName: string;
   rating: number;
+  categoryRatings?: ReviewCategoryRatings;
+  title?: string;
   comment: string;
+  verifiedRental?: boolean;
   createdAt: string;
+  updatedAt?: string;
   ownerReply?: string;
 }
 

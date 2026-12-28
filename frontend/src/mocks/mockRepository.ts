@@ -18,6 +18,7 @@ import type {
   InvoicePaymentStatus,
   MaintenanceRecord,
   PaymentTransaction,
+  ReviewCategoryRatings,
   SparePart,
   StaffMember,
   SupportTicket,
@@ -203,6 +204,26 @@ export interface MockRepositoryState {
 
   // Reviews & Notifications & Admin
   addReview: (review: VehicleReview) => void;
+  submitCustomerReview: (params: {
+    bookingId: string;
+    customerId: string;
+    customerName: string;
+    rating: number;
+    categoryRatings: ReviewCategoryRatings;
+    title: string;
+    comment: string;
+  }) => { ok: boolean; review?: VehicleReview; error?: string };
+  updateCustomerReview: (
+    reviewId: string,
+    customerId: string,
+    patch: {
+      rating: number;
+      categoryRatings: ReviewCategoryRatings;
+      title: string;
+      comment: string;
+    }
+  ) => { ok: boolean; review?: VehicleReview; error?: string };
+  deleteCustomerReview: (reviewId: string, customerId: string) => { ok: boolean; error?: string };
   replyToReview: (reviewId: string, reply: string) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
@@ -1423,6 +1444,191 @@ export const useMockRepository = create<MockRepositoryState>()(
               : v
           ),
         })),
+
+      submitCustomerReview: ({ bookingId, customerId, customerName, rating, categoryRatings, title, comment }) => {
+        const state = get();
+        const booking = state.bookings.find((b) => b.id === bookingId);
+        if (!booking) return { ok: false, error: 'Booking not found.' };
+        if (booking.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to review this booking.' };
+        }
+        if (booking.status !== 'COMPLETED') {
+          return { ok: false, error: 'Only completed rentals can be reviewed.' };
+        }
+        if (state.reviews.some((r) => r.bookingId === bookingId)) {
+          return { ok: false, error: 'A review has already been submitted for this booking.' };
+        }
+
+        const safeRating = Math.round(rating);
+        if (safeRating < 1 || safeRating > 5) {
+          return { ok: false, error: 'Overall rating must be between 1 and 5 stars.' };
+        }
+        const vals = [
+          categoryRatings.condition,
+          categoryRatings.cleanliness,
+          categoryRatings.comfort,
+          categoryRatings.serviceQuality,
+        ];
+        if (vals.some((v) => Math.round(v) < 1 || Math.round(v) > 5)) {
+          return { ok: false, error: 'All category ratings must be between 1 and 5 stars.' };
+        }
+
+        const trimmedTitle = title.trim();
+        const trimmedComment = comment.trim();
+        if (trimmedTitle.length < 3 || trimmedTitle.length > 80) {
+          return { ok: false, error: 'Review title must be between 3 and 80 characters.' };
+        }
+        if (trimmedComment.length < 10 || trimmedComment.length > 500) {
+          return { ok: false, error: 'Review description must be between 10 and 500 characters.' };
+        }
+
+        const nowIso = new Date().toISOString();
+        const review: VehicleReview = {
+          id: `rev-${Date.now()}`,
+          vehicleId: booking.vehicleId,
+          vehicleName: booking.vehicleName,
+          bookingId: booking.id,
+          bookingRef: booking.referenceCode,
+          customerId,
+          customerName,
+          rating: safeRating,
+          categoryRatings: {
+            condition: Math.round(categoryRatings.condition),
+            cleanliness: Math.round(categoryRatings.cleanliness),
+            comfort: Math.round(categoryRatings.comfort),
+            serviceQuality: Math.round(categoryRatings.serviceQuality),
+          },
+          title: trimmedTitle,
+          comment: trimmedComment,
+          verifiedRental: true,
+          createdAt: nowIso.slice(0, 10),
+        };
+
+        set((prev) => ({
+          reviews: [review, ...prev.reviews],
+          vehicles: prev.vehicles.map((v) =>
+            v.id === review.vehicleId
+              ? {
+                  ...v,
+                  reviewCount: v.reviewCount + 1,
+                  rating: Number(
+                    Math.max(
+                      0,
+                      Math.min(5, (v.rating * v.reviewCount + review.rating) / (v.reviewCount + 1))
+                    ).toFixed(1)
+                  ),
+                }
+              : v
+          ),
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              title: 'New Verified Rental Review',
+              message: `${customerName} rated ${booking.vehicleName} ${safeRating}/5 stars.`,
+              category: 'SYSTEM',
+              targetRole: 'ALL',
+              read: false,
+              createdAt: nowIso,
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: customerName,
+              actorRole: 'CUSTOMER',
+              action: 'REVIEW_SUBMITTED',
+              entityType: 'VehicleReview',
+              entityId: review.id,
+              timestamp: nowIso,
+              details: `${booking.vehicleName} (${safeRating}★)`,
+            },
+            ...prev.auditLogs,
+          ],
+        }));
+
+        return { ok: true, review };
+      },
+
+      updateCustomerReview: (reviewId, customerId, patch) => {
+        const state = get();
+        const existing = state.reviews.find((r) => r.id === reviewId);
+        if (!existing) return { ok: false, error: 'Review not found.' };
+        if (existing.customerId !== customerId) {
+          return { ok: false, error: 'You can only edit your own reviews.' };
+        }
+
+        const safeRating = Math.round(patch.rating);
+        if (safeRating < 1 || safeRating > 5) {
+          return { ok: false, error: 'Overall rating must be between 1 and 5 stars.' };
+        }
+        const trimmedTitle = patch.title.trim();
+        const trimmedComment = patch.comment.trim();
+        if (trimmedTitle.length < 3 || trimmedTitle.length > 80) {
+          return { ok: false, error: 'Review title must be between 3 and 80 characters.' };
+        }
+        if (trimmedComment.length < 10 || trimmedComment.length > 500) {
+          return { ok: false, error: 'Review description must be between 10 and 500 characters.' };
+        }
+
+        const nowIso = new Date().toISOString();
+        const updatedReview: VehicleReview = {
+          ...existing,
+          rating: safeRating,
+          categoryRatings: {
+            condition: Math.round(patch.categoryRatings.condition),
+            cleanliness: Math.round(patch.categoryRatings.cleanliness),
+            comfort: Math.round(patch.categoryRatings.comfort),
+            serviceQuality: Math.round(patch.categoryRatings.serviceQuality),
+          },
+          title: trimmedTitle,
+          comment: trimmedComment,
+          updatedAt: nowIso.slice(0, 10),
+        };
+
+        set((prev) => ({
+          reviews: prev.reviews.map((r) => (r.id === reviewId ? updatedReview : r)),
+          vehicles: prev.vehicles.map((v) => {
+            if (v.id !== existing.vehicleId) return v;
+            const safeCount = Math.max(1, v.reviewCount);
+            const nextSum = Math.max(0, v.rating * safeCount - existing.rating + safeRating);
+            return {
+              ...v,
+              rating: Number(Math.max(0, Math.min(5, nextSum / safeCount)).toFixed(1)),
+            };
+          }),
+        }));
+
+        return { ok: true, review: updatedReview };
+      },
+
+      deleteCustomerReview: (reviewId, customerId) => {
+        const state = get();
+        const existing = state.reviews.find((r) => r.id === reviewId);
+        if (!existing) return { ok: false, error: 'Review not found.' };
+        if (existing.customerId !== customerId) {
+          return { ok: false, error: 'You can only delete your own reviews.' };
+        }
+
+        set((prev) => ({
+          reviews: prev.reviews.filter((r) => r.id !== reviewId),
+          vehicles: prev.vehicles.map((v) => {
+            if (v.id !== existing.vehicleId) return v;
+            const nextCount = Math.max(0, v.reviewCount - 1);
+            if (nextCount === 0) {
+              return { ...v, reviewCount: 0, rating: 0 };
+            }
+            const nextSum = Math.max(0, v.rating * v.reviewCount - existing.rating);
+            return {
+              ...v,
+              reviewCount: nextCount,
+              rating: Number(Math.max(0, Math.min(5, nextSum / nextCount)).toFixed(1)),
+            };
+          }),
+        }));
+
+        return { ok: true };
+      },
 
       replyToReview: (reviewId, reply) =>
         set((state) => ({

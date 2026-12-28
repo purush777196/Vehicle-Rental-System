@@ -8,19 +8,20 @@ import { Button } from '../../components/ui/Button';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Input } from '../../components/ui/Input';
 import { toast } from 'sonner';
+import { CustomerReviewsSection } from './CustomerReviewsSection';
 
 export { CustomerBrowsePage } from './CustomerBrowsePage';
 export { CustomerFavoritesPage } from './CustomerFavoritesPage';
 export { CustomerPaymentsPage } from './CustomerPaymentsPage';
+export { CustomerReviewsSection } from './CustomerReviewsSection';
 
 export const CustomerSupportPage: React.FC = () => {
   const currentUser = useAppStore((s) => s.currentUser);
-  const { tickets, reviews, addTicket } = useMockRepository();
+  const { tickets, addTicket } = useMockRepository();
   const [subject, setSubject] = useState('');
   const [desc, setDesc] = useState('');
 
   const myTickets = tickets.filter((t) => t.customerId === 'cust-01' || t.customerName === currentUser?.name);
-  const myReviews = reviews.slice(0, 6);
 
   return (
     <div className="space-y-6">
@@ -91,14 +92,8 @@ export const CustomerSupportPage: React.FC = () => {
             ))}
           </div>
 
-          <h2 className="text-base font-bold pt-4 border-t border-slate-200 dark:border-slate-800">Recent Vehicle Reviews</h2>
-          <div className="space-y-2">
-            {myReviews.slice(0, 3).map((r) => (
-              <div key={r.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs">
-                <p className="font-bold">{r.vehicleName} — {r.rating}★</p>
-                <p className="text-slate-600 dark:text-slate-300 mt-0.5">{r.comment}</p>
-              </div>
-            ))}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+            <CustomerReviewsSection />
           </div>
         </Card>
       </div>

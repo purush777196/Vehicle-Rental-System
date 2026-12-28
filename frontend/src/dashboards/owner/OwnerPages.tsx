@@ -565,8 +565,10 @@ export const OwnerEarningsPage: React.FC = () => {
 };
 
 export const OwnerProfilePage: React.FC = () => {
-  const { owners, reviews, replyToReview, updateOwner } = useMockRepository();
+  const { owners, vehicles, reviews, replyToReview, updateOwner } = useMockRepository();
   const owner = owners[0];
+  const ownerVehicleIds = new Set(vehicles.filter((v) => v.ownerId === owner.id).map((v) => v.id));
+  const ownerReviews = reviews.filter((r) => ownerVehicleIds.has(r.vehicleId));
   const [bizName, setBizName] = useState(owner.businessName);
   const [gst, setGst] = useState(owner.gstNumber);
 
@@ -587,16 +589,24 @@ export const OwnerProfilePage: React.FC = () => {
           </Button>
         </Card>
 
-        <Card className="lg:col-span-7 space-y-4">
-          <h2 className="text-base font-bold">Recent Customer Reviews</h2>
+        <Card className="lg:col-span-7 space-y-4" data-testid="owner-reviews-panel">
+          <h2 className="text-base font-bold">Recent Customer Reviews ({ownerReviews.length})</h2>
           <div className="space-y-3">
-            {reviews.slice(0, 5).map((r) => (
+            {ownerReviews.slice(0, 8).map((r) => (
               <div key={r.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                <div className="flex justify-between font-bold">
-                  <span>{r.vehicleName} • {r.customerName}</span>
+                <div className="flex flex-wrap justify-between gap-2 font-bold">
+                  <span>
+                    {r.vehicleName} • {r.customerName}
+                    {r.verifiedRental !== false ? ' (Verified)' : ''}
+                  </span>
                   <span>{r.rating}★</span>
                 </div>
+                {r.title && <p className="font-semibold text-slate-900 dark:text-white">{r.title}</p>}
                 <p className="text-slate-600 dark:text-slate-300">{r.comment}</p>
+                <p className="text-[11px] text-slate-400">
+                  Submitted: {r.createdAt}
+                  {r.updatedAt ? ` • Updated: ${r.updatedAt}` : ''}
+                </p>
                 {r.ownerReply ? (
                   <p className="text-[#2563EB] font-medium">Owner Reply: {r.ownerReply}</p>
                 ) : (
