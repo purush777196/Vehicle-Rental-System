@@ -180,6 +180,15 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - `PATCH /api/bookings/{id}/extend`: Accepts `{ approved, note }` restricted to authorized `VEHICLE_OWNER` (of that vehicle), `BOOKING_MANAGER`, or `SUPER_ADMIN` roles.
   - Revalidates availability (`SELECT ... FOR UPDATE`) before applying approved `returnDate` & additional charges, updates customer spend & notifications, or preserves the original booking if rejected.
 
+## Pending Backend Integration: Booking Status Tracking & Lifecycle Timeline (`GET /api/bookings/{bookingId}/timeline`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot booking timeline controller. Frontend `bookingService.getBookingTimeline` queries `GET /api/bookings/{bookingId}/timeline` when `VITE_USE_MOCK_API=false` and reads from `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoint & Guarantees
+- `GET /api/bookings/{bookingId}/timeline`: Returns `{ booking, events }` containing the authoritative booking record, recorded `BookingStatusEvent[]` timestamps/actors/notes, reschedule/extension history, and current status.
+- **Ownership & Authorization:** Enforce `@PreAuthorize` checks so customers only view their own bookings (`booking.customerId == authentication.principal.id`), owners only view bookings for their vehicles, and authorized `BOOKING_MANAGER` / `SUPER_ADMIN` staff can inspect operational timelines.
+- **Event Integrity:** Never fabricate timestamps for uncompleted or skipped lifecycle stages; derive countdowns and overdue alerts deterministically from server timestamps.
+
 ## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.

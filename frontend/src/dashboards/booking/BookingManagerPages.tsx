@@ -263,7 +263,7 @@ export const BookingReservationsPage: React.FC = () => {
                 </div>
               </div>
             )}
-            <BookingTimeline events={drawerBooking.timeline} />
+            <BookingTimeline booking={drawerBooking} events={drawerBooking.timeline} />
           </div>
         )}
       </Drawer>
