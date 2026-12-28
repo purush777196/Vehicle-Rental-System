@@ -277,6 +277,10 @@ export interface Booking {
   totalAmount: number;
   couponCode?: string;
   cancellationReason?: string;
+  cancellationRemarks?: string;
+  cancelledAt?: string;
+  cancellationFeeAmount?: number;
+  refundAmount?: number;
   extensionRequestedTo?: string;
   extensionStatus?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
   createdAt: string;

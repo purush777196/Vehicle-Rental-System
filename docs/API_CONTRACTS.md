@@ -151,6 +151,15 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - **Authenticated Ownership:** Derive `customerId` strictly from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`); customers must never read another customer's reservations.
 - **Book Again Validation:** Rebooking always performs fresh vehicle eligibility, date overlap (`GET /api/availability/check`), and pricing (`POST /api/pricing/calculate`) validation before checkout.
 
+## Pending Backend Integration: Booking Cancellation & Policy (`POST /api/bookings/{id}/cancel`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot booking cancellation controller. Frontend `bookingService.cancelBooking` posts to `POST /api/bookings/{id}/cancel` when `VITE_USE_MOCK_API=false` and delegates to `useMockRepository.cancelBooking` when `VITE_USE_MOCK_API=true` (without executing real payment gateway refunds).
+
+### Endpoint & Guarantees
+- `POST /api/bookings/{id}/cancel`: Accepts `{ reason, remarks }` and transitions the reservation to `CANCELLED`, recording `cancellationReason`, `cancellationRemarks`, `cancelledAt`, `cancellationFeeAmount`, and `refundAmount`.
+- **Authenticated Ownership & Eligibility:** Verify the authenticated customer owns the booking (`@PreAuthorize("hasRole('CUSTOMER')")`) and reject cancellations for `ACTIVE`, `COMPLETED`, `CANCELLED`, `REJECTED`, `NO_SHOW`, or `READY_FOR_PICKUP` statuses — allowing customer cancellation strictly for `PENDING` or `CONFIRMED` bookings.
+- **Transactional Release & Policy Calculation:** Lock the booking and vehicle rows (`SELECT ... FOR UPDATE`), compute cancellation fee and refundable amount from server-side policy (>24 hrs free, <=24 hrs 20% fee, no-show 50% fee), release vehicle availability, set refund status (`REFUNDED` / `REFUND_INITIATED`) separately from `CANCELLED` booking status, and emit cancellation notifications.
+
 ## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.

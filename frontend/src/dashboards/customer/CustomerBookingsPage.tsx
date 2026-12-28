@@ -26,6 +26,7 @@ import {
   RotateCcw,
   Search,
   Star,
+  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMockRepository } from '../../mocks/mockRepository';
@@ -41,15 +42,16 @@ import {
   type PriceCalculationResult,
 } from '../../utils/bookingCalculator';
 import { downloadBookingSummary } from '../../utils/bookingSummary';
+import { isCustomerBookingCancellable } from '../../utils/cancellationPolicy';
 import { formatDateTime, formatINR } from '../../utils/formatters';
 import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
 import { PageHeader } from '../../components/common/PageHeader';
+import { BookingCancellationModal } from '../../components/common/BookingCancellationModal';
 import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
 import { BookingTimeline } from '../../components/common/BookingTimeline';
 import { InvoicePreviewModal } from '../../components/common/InvoicePreviewModal';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Modal } from '../../components/ui/Modal';
 import { Pagination } from '../../components/ui/Pagination';
 import { RatingStars } from '../../components/ui/RatingStars';
@@ -117,7 +119,7 @@ interface RebookValidationState {
 export const CustomerBookingsPage: React.FC = () => {
   const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
-  const { vehicles, transitionBookingStatus, requestBookingExtension, addReview } = useMockRepository();
+  const { vehicles, requestBookingExtension, addReview } = useMockRepository();
 
   const customerId = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
 
@@ -671,8 +673,16 @@ export const CustomerBookingsPage: React.FC = () => {
                           </p>
                         </div>
                         <div className="flex flex-col items-end gap-1">
-                          <StatusBadge status={b.status} />
-                          <StatusBadge status={b.paymentStatus} />
+                          <div className="flex items-center gap-1.5" data-testid={`booking-status-${b.referenceCode}`}>
+                            <span className="text-[10px] uppercase text-slate-400 font-semibold">Booking:</span>
+                            <StatusBadge status={b.status} />
+                          </div>
+                          <div className="flex items-center gap-1.5" data-testid={`payment-status-${b.referenceCode}`}>
+                            <span className="text-[10px] uppercase text-slate-400 font-semibold">
+                              {b.status === 'CANCELLED' ? 'Refund:' : 'Payment:'}
+                            </span>
+                            <StatusBadge status={b.paymentStatus} />
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -693,6 +703,21 @@ export const CustomerBookingsPage: React.FC = () => {
                         </span>
                       </div>
                     </div>
+
+                    {b.status === 'CANCELLED' && (b.cancellationReason || b.refundAmount !== undefined) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-red-50/70 dark:bg-red-950/20 border border-red-100 dark:border-red-900/40 px-3 py-2 rounded-xl text-slate-700 dark:text-slate-300">
+                        <span>
+                          Cancelled{b.cancellationReason ? `: ${b.cancellationReason}` : ''}
+                          {b.cancelledAt ? ` • ${formatDateTime(b.cancelledAt)}` : ''}
+                        </span>
+                        {b.refundAmount !== undefined && (
+                          <span className="font-semibold text-[#16A34A]">
+                            Estimated Refund: {formatINR(b.refundAmount)}
+                            {b.cancellationFeeAmount ? ` (Fee: ${formatINR(b.cancellationFeeAmount)})` : ''}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button
@@ -741,6 +766,17 @@ export const CustomerBookingsPage: React.FC = () => {
                           Review
                         </Button>
                       )}
+                      {isCustomerBookingCancellable(b) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="danger"
+                          leftIcon={<XCircle className="h-3.5 w-3.5" />}
+                          onClick={() => setCancelTarget(b)}
+                        >
+                          Cancel Booking
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -778,7 +814,9 @@ export const CustomerBookingsPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-slate-500">Booking Status:</span>
                   <StatusBadge status={selected.status} />
-                  <span className="text-slate-500 ml-2">Payment Status:</span>
+                  <span className="text-slate-500 ml-2">
+                    {selected.status === 'CANCELLED' ? 'Refund Status:' : 'Payment Status:'}
+                  </span>
                   <StatusBadge status={selected.paymentStatus} />
                 </div>
                 <p className="text-slate-600 dark:text-slate-300">
@@ -799,6 +837,13 @@ export const CustomerBookingsPage: React.FC = () => {
                   Insurance: <strong>{getInsurancePlanLabel(selected)}</strong> • Add-ons:{' '}
                   <strong>{formatSelectedAddons(selected)}</strong>
                 </p>
+                {selected.status === 'CANCELLED' && (selected.cancellationReason || selected.cancelledAt) && (
+                  <p className="text-[#DC2626] font-medium">
+                    Cancellation Reason: {selected.cancellationReason || 'Cancelled'}
+                    {selected.cancelledAt ? ` • On ${formatDateTime(selected.cancelledAt)}` : ''}
+                    {selected.refundAmount !== undefined ? ` • Refund: ${formatINR(selected.refundAmount)}` : ''}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -819,9 +864,14 @@ export const CustomerBookingsPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-              {['PENDING', 'CONFIRMED', 'READY_FOR_PICKUP'].includes(selected.status) && (
-                <Button variant="danger" size="sm" onClick={() => setCancelTarget(selected)}>
-                  Request Cancellation
+              {isCustomerBookingCancellable(selected) && (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  leftIcon={<XCircle className="h-3.5 w-3.5" />}
+                  onClick={() => setCancelTarget(selected)}
+                >
+                  Cancel Booking
                 </Button>
               )}
               {['CONFIRMED', 'ACTIVE'].includes(selected.status) && (
@@ -966,28 +1016,33 @@ export const CustomerBookingsPage: React.FC = () => {
         )}
       </Modal>
 
-      <ConfirmDialog
-        open={Boolean(cancelTarget)}
+      <BookingCancellationModal
+        booking={cancelTarget}
         onClose={() => setCancelTarget(null)}
-        onConfirm={() => {
-          if (!cancelTarget) return;
-          const res = transitionBookingStatus(
-            cancelTarget.id,
-            'CANCELLED',
-            currentUser?.name || 'Customer',
-            'Cancelled by customer'
-          );
-          if (res.ok) {
-            toast.success(`Booking ${cancelTarget.referenceCode} cancelled and simulated refund initiated.`);
-            setSelected(null);
-            setReloadTick((t) => t + 1);
-          } else {
-            toast.error(res.error);
+        onConfirmCancel={async (target, reason, remarks) => {
+          const res = await bookingService.cancelBooking({
+            bookingId: target.id,
+            customerId,
+            actor: currentUser?.name || 'Customer',
+            reason,
+            remarks,
+          });
+          if (!res.ok) {
+            const msg = res.error || 'Unable to cancel booking.';
+            toast.error(msg);
+            throw new Error(msg);
           }
+          toast.success(
+            `Booking ${target.referenceCode} cancelled.${
+              res.booking?.refundAmount !== undefined
+                ? ` Estimated refund: ${formatINR(res.booking.refundAmount)}.`
+                : ''
+            }`
+          );
+          setCancelTarget(null);
+          setSelected(null);
+          setReloadTick((t) => t + 1);
         }}
-        title="Cancel Booking?"
-        description={`Are you sure you want to cancel reservation ${cancelTarget?.referenceCode}? Refund rules apply per policy.`}
-        confirmLabel="Confirm Cancellation"
       />
 
       <Modal
