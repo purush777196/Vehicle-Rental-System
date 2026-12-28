@@ -102,7 +102,7 @@ export const OperationsPickupsPage: React.FC = () => {
   const vehicle = vehicles.find((v) => v.id === booking?.vehicleId);
 
   const [otpInput, setOtpInput] = useState('');
-  const [dlVerified, setDlVerified] = useState(true);
+  const [dlVerified, setDlVerified] = useState(false);
   const [odometer, setOdometer] = useState(vehicle?.odometerKm || 12000);
   const [fuel, setFuel] = useState(90);
   const [damageNote, setDamageNote] = useState('');
@@ -235,10 +235,44 @@ export const OperationsPickupsPage: React.FC = () => {
             />
             <FileUploadPreview label="Pre-Rental Condition Photo Preview" />
 
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <input type="checkbox" checked={dlVerified} onChange={(e) => setDlVerified(e.target.checked)} className="accent-[#2563EB]" />
-              Original Indian Driving Licence & KYC verified physically
-            </label>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/70 dark:bg-slate-900/50">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BadgeCheck className="h-4 w-4 text-[#2563EB]" />
+                  <h4 className="text-sm font-bold">Customer Verification</h4>
+                </div>
+                <StatusBadge status={dlVerified ? 'VERIFIED' : 'PENDING'} />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <p><strong>Customer:</strong> {booking.customerName}</p>
+                <p><strong>Phone:</strong> {booking.customerPhone}</p>
+                <p><strong>Booking Ref:</strong> {booking.referenceCode}</p>
+                <p><strong>Status:</strong> {dlVerified ? 'Completed' : 'Pending physical check'}</p>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                <label className="flex items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={dlVerified}
+                    onChange={(e) => setDlVerified(e.target.checked)}
+                    className="accent-[#2563EB]"
+                  />
+                  Original Indian Driving Licence & KYC checked physically
+                </label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={dlVerified ? 'outline' : 'primary'}
+                  disabled={dlVerified}
+                  onClick={() => {
+                    setDlVerified(true);
+                    toast.success('Customer verification marked completed.');
+                  }}
+                >
+                  {dlVerified ? 'Verification Completed' : 'Mark Verification Completed'}
+                </Button>
+              </div>
+            </div>
 
             <Button type="submit" size="lg" className="w-full">
               Complete Handover & Start Rental (ACTIVE)

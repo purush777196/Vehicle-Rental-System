@@ -180,4 +180,25 @@ describe('groupPickupsByDate & OperationsPickupsPage', () => {
     expect(screen.getByText(/DS-1001 • Hyundai Creta/)).toBeInTheDocument();
     expect(screen.getByText(/DS-2002 • Tata Nexon/)).toBeInTheDocument();
   });
+
+  it('displays customer verification status, marks verification completed, and prevents duplicate action', () => {
+    useMockRepository.setState({
+      bookings: [makeBooking({ id: '1', referenceCode: 'DS-3003', customerName: 'Priya Nair', customerPhone: '9876501234', status: 'CONFIRMED' })],
+      vehicles: [],
+    });
+
+    render(<OperationsPickupsPage />);
+
+    expect(screen.getByText('Customer Verification')).toBeInTheDocument();
+    expect(screen.getAllByText(/Priya Nair/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/9876501234/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Pending physical check')).toBeInTheDocument();
+
+    const verifyButton = screen.getByRole('button', { name: 'Mark Verification Completed' });
+    fireEvent.click(verifyButton);
+
+    expect(screen.getByText('Completed')).toBeInTheDocument();
+    const completedButton = screen.getByRole('button', { name: 'Verification Completed' });
+    expect(completedButton).toBeDisabled();
+  });
 });
