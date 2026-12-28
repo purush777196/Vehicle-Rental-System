@@ -418,7 +418,12 @@ export const OperationsReturnsPage: React.FC = () => {
   const activeRentals = bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'RETURN_PENDING');
 
   const [selectedId, setSelectedId] = useState(activeRentals[0]?.id || '');
-  const booking = activeRentals.find((b) => b.id === selectedId) || activeRentals[0];
+  const [showTodaysReturnsOnly, setShowTodaysReturnsOnly] = useState(false);
+  const todayStr = new Date().toDateString();
+  const filteredRentals = showTodaysReturnsOnly
+    ? activeRentals.filter((b) => new Date(b.returnDate).toDateString() === todayStr)
+    : activeRentals;
+  const booking = filteredRentals.find((b) => b.id === selectedId) || filteredRentals[0];
   const vehicle = vehicles.find((v) => v.id === booking?.vehicleId);
 
   const [finalOdo, setFinalOdo] = useState((vehicle?.odometerKm || 12000) + 320);
@@ -492,8 +497,30 @@ export const OperationsReturnsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader title="Vehicle Return & Post-Rental Inspection" subtitle="Record final odometer, fuel, damage assessment, and late fee calculation." />
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant={!showTodaysReturnsOnly ? 'primary' : 'outline'}
+          onClick={() => setShowTodaysReturnsOnly(false)}
+        >
+          All Active ({activeRentals.length})
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={showTodaysReturnsOnly ? 'primary' : 'outline'}
+          onClick={() => setShowTodaysReturnsOnly(true)}
+        >
+          Today&apos;s Returns
+        </Button>
+      </div>
       {!booking ? (
-        <Card><p className="text-sm text-slate-500">No active rentals awaiting return.</p></Card>
+        <Card>
+          <p className="text-sm text-slate-500">
+            {showTodaysReturnsOnly ? 'No returns scheduled for today.' : 'No active rentals awaiting return.'}
+          </p>
+        </Card>
       ) : (
         <form onSubmit={handleReturn} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-7 space-y-4">
@@ -502,7 +529,7 @@ export const OperationsReturnsPage: React.FC = () => {
               onChange={(e) => setSelectedId(e.target.value)}
               className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
             >
-              {activeRentals.map((b) => (
+              {filteredRentals.map((b) => (
                 <option key={b.id} value={b.id}>{b.referenceCode} — {b.vehicleName} ({b.customerName})</option>
               ))}
             </select>
