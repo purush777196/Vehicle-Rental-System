@@ -142,6 +142,15 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - **Server-Side Pricing:** Recompute base rental, add-ons, additional driver charge, insurance, coupon discounts, 18% GST, and security deposit on the server rather than trusting client-computed totals.
 - **Transactional Concurrency Control:** Lock the vehicle row / date interval in PostgreSQL (`SELECT ... FOR UPDATE` or `EXCLUDE USING gist`) to prevent overlapping bookings and duplicate submissions.
 
+## Pending Backend Integration: Customer Booking History (`GET /api/customers/me/bookings`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot customer booking history controller. Frontend `bookingService.listCustomerBookings` queries `GET /api/customers/me/bookings` when `VITE_USE_MOCK_API=false` and scopes `useMockRepository` records by authenticated customer ID when `VITE_USE_MOCK_API=true`.
+
+### Endpoint & Guarantees
+- `GET /api/customers/me/bookings`: Returns the authenticated customer's booking history with vehicle metadata, pickup/return schedule, separate booking & payment statuses, itemized charges, and `timeline` events (with optional `status`, `search`, `fromDate`, `toDate`, `sortBy`, `page`, and `pageSize` parameters).
+- **Authenticated Ownership:** Derive `customerId` strictly from the Spring Security `Authentication` principal (`@PreAuthorize("hasRole('CUSTOMER')")`); customers must never read another customer's reservations.
+- **Book Again Validation:** Rebooking always performs fresh vehicle eligibility, date overlap (`GET /api/availability/check`), and pricing (`POST /api/pricing/calculate`) validation before checkout.
+
 ## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.

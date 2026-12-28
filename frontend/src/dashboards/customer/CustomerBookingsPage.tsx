@@ -1,30 +1,141 @@
-import React, { useState } from 'react';
-import { CalendarPlus, Eye, FileText, Star } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  addDays,
+  addHours,
+  differenceInHours,
+  endOfDay,
+  format,
+  isAfter,
+  isBefore,
+  isValid,
+  parseISO,
+  startOfDay,
+} from 'date-fns';
+import {
+  AlertCircle,
+  Calendar,
+  CalendarPlus,
+  CheckCircle2,
+  Clock,
+  Download,
+  Eye,
+  FileText,
+  MapPin,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Star,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
-import type { Booking } from '../../types/domain';
+import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
+import { bookingService } from '../../services/bookingService';
+import { isApprovedActiveVehicle } from '../../services/vehicleService';
+import type { Booking, BookingStatus, Vehicle } from '../../types/domain';
+import {
+  BOOKING_ADDONS,
+  formatRentalDuration,
+  INSURANCE_PLANS,
+  type PriceCalculationResult,
+} from '../../utils/bookingCalculator';
+import { downloadBookingSummary } from '../../utils/bookingSummary';
+import { formatDateTime, formatINR } from '../../utils/formatters';
+import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
 import { PageHeader } from '../../components/common/PageHeader';
-import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
-import { StatusBadge } from '../../components/ui/StatusBadge';
-import { Button } from '../../components/ui/Button';
-import { Drawer } from '../../components/ui/Drawer';
-import { Modal } from '../../components/ui/Modal';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
 import { BookingTimeline } from '../../components/common/BookingTimeline';
 import { InvoicePreviewModal } from '../../components/common/InvoicePreviewModal';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { Modal } from '../../components/ui/Modal';
+import { Pagination } from '../../components/ui/Pagination';
 import { RatingStars } from '../../components/ui/RatingStars';
-import { formatDate, formatINR } from '../../utils/formatters';
-import { toast } from 'sonner';
-import { Link } from 'react-router-dom';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+
+type BookingTab = 'ALL' | 'UPCOMING' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+type SortOption = 'newest' | 'oldest' | 'amount_desc' | 'amount_asc';
+
+const PAGE_SIZE = 5;
+
+const TAB_DEFINITIONS: Array<{ id: BookingTab; label: string }> = [
+  { id: 'ALL', label: 'All' },
+  { id: 'UPCOMING', label: 'Upcoming' },
+  { id: 'ACTIVE', label: 'Active' },
+  { id: 'COMPLETED', label: 'Completed' },
+  { id: 'CANCELLED', label: 'Cancelled' },
+];
+
+const UPCOMING_STATUSES: BookingStatus[] = ['PENDING', 'CONFIRMED', 'READY_FOR_PICKUP'];
+const ACTIVE_STATUSES: BookingStatus[] = ['ACTIVE', 'RETURN_PENDING'];
+const CANCELLED_STATUSES: BookingStatus[] = ['CANCELLED', 'REJECTED', 'NO_SHOW'];
+
+function matchesBookingTab(status: BookingStatus, tab: BookingTab): boolean {
+  if (tab === 'ALL') return true;
+  if (tab === 'UPCOMING') return UPCOMING_STATUSES.includes(status);
+  if (tab === 'ACTIVE') return ACTIVE_STATUSES.includes(status);
+  if (tab === 'COMPLETED') return status === 'COMPLETED';
+  return CANCELLED_STATUSES.includes(status);
+}
+
+function getBookingDurationLabel(booking: Booking): string {
+  const start = parseISO(booking.pickupDate);
+  const end = parseISO(booking.returnDate);
+  if (isValid(start) && isValid(end)) {
+    const hrs = Math.max(1, differenceInHours(end, start));
+    const formatted = formatRentalDuration(hrs);
+    if (formatted) return formatted;
+  }
+  return `${booking.durationUnits} (${booking.durationType.toLowerCase()})`;
+}
+
+function computeRebookDates(booking: Booking): { pickup: string; returnDate: string } {
+  const start = parseISO(booking.pickupDate);
+  const end = parseISO(booking.returnDate);
+  const origHours = isValid(start) && isValid(end) ? Math.max(4, differenceInHours(end, start)) : 48;
+  const freshStart = addHours(addDays(startOfDay(new Date()), 3), 9);
+  const freshEnd = addHours(freshStart, origHours);
+  return {
+    pickup: format(freshStart, "yyyy-MM-dd'T'HH:mm"),
+    returnDate: format(freshEnd, "yyyy-MM-dd'T'HH:mm"),
+  };
+}
+
+interface RebookValidationState {
+  sourceBooking: Booking;
+  vehicle: Vehicle | null;
+  pickup: string;
+  returnDate: string;
+  checking: boolean;
+  availability: AvailabilityCheckResult | null;
+  quote: PriceCalculationResult | null;
+  error: string;
+}
 
 export const CustomerBookingsPage: React.FC = () => {
+  const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
-  const { bookings, transitionBookingStatus, requestBookingExtension, addReview } = useMockRepository();
+  const { vehicles, transitionBookingStatus, requestBookingExtension, addReview } = useMockRepository();
 
-  const myBookings = bookings.filter(
-    (b) => b.customerId === (currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01')
-  );
+  const customerId = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
 
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+
+  // Filters, tabs, sorting, pagination
+  const [activeTab, setActiveTab] = useState<BookingTab>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [page, setPage] = useState(1);
+
+  // Modals
   const [selected, setSelected] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
@@ -33,73 +144,241 @@ export const CustomerBookingsPage: React.FC = () => {
   const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
+  const [rebookState, setRebookState] = useState<RebookValidationState | null>(null);
 
-  const columns: ColumnDef<Booking>[] = [
-    {
-      key: 'ref',
-      header: 'Booking Ref',
-      render: (b) => (
-        <div>
-          <p className="font-mono font-bold text-xs text-[#2563EB]">{b.referenceCode}</p>
-          <p className="text-[11px] text-slate-400">OTP: {b.otpCode}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'vehicle',
-      header: 'Vehicle',
-      render: (b) => (
-        <div>
-          <p className="font-semibold">{b.vehicleName}</p>
-          <p className="text-xs text-slate-500">{b.vehicleRegistration}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'dates',
-      header: 'Trip Window',
-      render: (b) => (
-        <span className="text-xs">
-          {formatDate(b.pickupDate)} → {formatDate(b.returnDate)}
-        </span>
-      ),
-    },
-    {
-      key: 'amount',
-      header: 'Total',
-      render: (b) => <span className="font-bold tabular-nums">{formatINR(b.totalAmount)}</span>,
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (b) => <StatusBadge status={b.status} />,
-    },
-    {
-      key: 'actions',
-      header: 'Actions',
-      render: (b) => (
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <Button size="sm" variant="outline" leftIcon={<Eye className="h-3.5 w-3.5" />} onClick={() => setSelected(b)}>
-            Details
-          </Button>
-          <Button size="sm" variant="ghost" leftIcon={<FileText className="h-3.5 w-3.5" />} onClick={() => setInvoiceBooking(b)}>
-            Invoice
-          </Button>
-          {b.status === 'COMPLETED' && (
-            <Button size="sm" variant="secondary" leftIcon={<Star className="h-3.5 w-3.5" />} onClick={() => setReviewTarget(b)}>
-              Review
-            </Button>
-          )}
-        </div>
-      ),
-    },
-  ];
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+
+    bookingService
+      .listCustomerBookings(customerId)
+      .then((data) => {
+        if (active) {
+          setBookings(data);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : 'Unable to load booking history.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [customerId, reloadTick]);
+
+  // Dynamic booking statistics for current customer
+  const stats = useMemo(() => {
+    const upcomingCount = bookings.filter((b) => UPCOMING_STATUSES.includes(b.status)).length;
+    const activeCount = bookings.filter((b) => ACTIVE_STATUSES.includes(b.status)).length;
+    const completedCount = bookings.filter((b) => b.status === 'COMPLETED').length;
+    const cancelledCount = bookings.filter((b) => CANCELLED_STATUSES.includes(b.status)).length;
+    const totalSpend = bookings
+      .filter((b) => !['CANCELLED', 'REJECTED'].includes(b.status))
+      .reduce((sum, b) => sum + b.totalAmount, 0);
+    return {
+      total: bookings.length,
+      upcoming: upcomingCount,
+      active: activeCount,
+      completed: completedCount,
+      cancelled: cancelledCount,
+      totalSpend,
+    };
+  }, [bookings]);
+
+  const tabCount = (tab: BookingTab) => {
+    if (tab === 'ALL') return stats.total;
+    if (tab === 'UPCOMING') return stats.upcoming;
+    if (tab === 'ACTIVE') return stats.active;
+    if (tab === 'COMPLETED') return stats.completed;
+    return stats.cancelled;
+  };
+
+  const filteredBookings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const fromParsed = fromDate ? startOfDay(parseISO(fromDate)) : null;
+    const toParsed = toDate ? endOfDay(parseISO(toDate)) : null;
+
+    const result = bookings.filter((b) => {
+      if (!matchesBookingTab(b.status, activeTab)) return false;
+      if (statusFilter !== 'ALL' && b.status !== statusFilter) return false;
+      if (q) {
+        const haystack = `${b.referenceCode} ${b.vehicleName}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      if (fromParsed && isValid(fromParsed)) {
+        const returnDt = parseISO(b.returnDate);
+        if (isValid(returnDt) && isBefore(returnDt, fromParsed)) return false;
+      }
+      if (toParsed && isValid(toParsed)) {
+        const pickupDt = parseISO(b.pickupDate);
+        if (isValid(pickupDt) && isAfter(pickupDt, toParsed)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...result];
+    sorted.sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.createdAt || a.pickupDate).getTime() - new Date(b.createdAt || b.pickupDate).getTime();
+      }
+      if (sortBy === 'amount_desc') {
+        return b.totalAmount - a.totalAmount;
+      }
+      if (sortBy === 'amount_asc') {
+        return a.totalAmount - b.totalAmount;
+      }
+      return new Date(b.createdAt || b.pickupDate).getTime() - new Date(a.createdAt || a.pickupDate).getTime();
+    });
+
+    return sorted;
+  }, [bookings, activeTab, statusFilter, searchQuery, fromDate, toDate, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedBookings = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredBookings.slice(start, start + PAGE_SIZE);
+  }, [filteredBookings, currentPage]);
+
+  const hasActiveFilters =
+    activeTab !== 'ALL' ||
+    searchQuery.trim() !== '' ||
+    statusFilter !== 'ALL' ||
+    fromDate !== '' ||
+    toDate !== '' ||
+    sortBy !== 'newest';
+
+  const resetFilters = () => {
+    setActiveTab('ALL');
+    setSearchQuery('');
+    setStatusFilter('ALL');
+    setFromDate('');
+    setToDate('');
+    setSortBy('newest');
+    setPage(1);
+  };
+
+  const getVehicleImage = (booking: Booking) => {
+    const vehicle = vehicles.find((v) => v.id === booking.vehicleId);
+    return vehicle?.images?.[0] || CATEGORY_IMAGE_MAP[booking.vehicleCategory];
+  };
+
+  const handleDownloadSummary = (booking: Booking) => {
+    const filename = downloadBookingSummary({
+      booking,
+      customerEmail: currentUser?.email,
+      durationLabel: getBookingDurationLabel(booking),
+    });
+    toast.success(`Downloaded ${filename}`);
+  };
+
+  const runBookAgainValidation = async (
+    sourceBooking: Booking,
+    vehicle: Vehicle | null,
+    pickup: string,
+    returnDate: string
+  ) => {
+    if (!vehicle || !isApprovedActiveVehicle(vehicle)) {
+      setRebookState({
+        sourceBooking,
+        vehicle: vehicle || null,
+        pickup,
+        returnDate,
+        checking: false,
+        availability: {
+          available: false,
+          reason: 'This vehicle is currently unavailable or awaiting fleet approval.',
+        },
+        quote: null,
+        error: 'Vehicle is currently unavailable for rebooking.',
+      });
+      return;
+    }
+
+    setRebookState({
+      sourceBooking,
+      vehicle,
+      pickup,
+      returnDate,
+      checking: true,
+      availability: null,
+      quote: null,
+      error: '',
+    });
+
+    try {
+      const [avail, quote] = await Promise.all([
+        availabilityService.checkAvailability(vehicle.id, pickup, returnDate),
+        bookingService.calculateQuote({
+          vehicle,
+          pickupDate: pickup,
+          returnDate,
+          durationType: sourceBooking.durationType,
+          selectedAddonIds: sourceBooking.addons,
+          addonQuantities: sourceBooking.addonQuantities,
+          additionalDriver: sourceBooking.additionalDriver,
+          insurancePlan: sourceBooking.insurancePlan,
+        }),
+      ]);
+
+      setRebookState((prev) =>
+        prev
+          ? {
+              ...prev,
+              checking: false,
+              availability: avail,
+              quote,
+              error: !quote.validDates ? quote.errorMessage || 'Invalid dates selected.' : '',
+            }
+          : null
+      );
+    } catch (err) {
+      setRebookState((prev) =>
+        prev
+          ? {
+              ...prev,
+              checking: false,
+              error: err instanceof Error ? err.message : 'Unable to validate availability and pricing.',
+            }
+          : null
+      );
+    }
+  };
+
+  const handleBookAgainClick = (booking: Booking) => {
+    const vehicle = vehicles.find((v) => v.id === booking.vehicleId) || null;
+    const { pickup, returnDate } = computeRebookDates(booking);
+    void runBookAgainValidation(booking, vehicle, pickup, returnDate);
+  };
+
+  const formatSelectedAddons = (booking: Booking) => {
+    if (!booking.addons || booking.addons.length === 0) return 'None selected';
+    return booking.addons
+      .map((id) => {
+        const addon = BOOKING_ADDONS.find((a) => a.id === id);
+        const qty = booking.addonQuantities?.[id] ?? 1;
+        const name = addon ? addon.name : id;
+        return qty > 1 ? `${name} ×${qty}` : name;
+      })
+      .join(', ');
+  };
+
+  const getInsurancePlanLabel = (booking: Booking) => {
+    const plan = INSURANCE_PLANS.find((p) => p.id === booking.insurancePlan);
+    return plan ? `${plan.name} (${plan.tierLabel || plan.id})` : booking.insurancePlan;
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="My Bookings & Trips"
-        subtitle="Track live booking status, request trip extensions, cancel eligible bookings, and download GST invoices."
+        subtitle="View your booking history, inspect live timelines, download summaries, or rebook with fresh availability and INR pricing."
         actions={
           <Link to="/customer/book">
             <Button size="sm" leftIcon={<CalendarPlus className="h-4 w-4" />}>
@@ -109,48 +388,430 @@ export const CustomerBookingsPage: React.FC = () => {
         }
       />
 
-      <DataTable
-        data={myBookings}
-        columns={columns}
-        keyExtractor={(b) => b.id}
-        searchKeys={(b) => `${b.referenceCode} ${b.vehicleName} ${b.status}`}
-        searchPlaceholder="Search booking ref or vehicle..."
-        onRowClick={(b) => setSelected(b)}
-      />
+      {/* Dynamic Booking Statistics Summary */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3" data-testid="customer-booking-stats">
+        <Card className="p-3.5">
+          <p className="text-[11px] uppercase font-semibold text-slate-500">Total Bookings</p>
+          <p className="text-xl font-extrabold text-slate-900 dark:text-white mt-0.5">{stats.total}</p>
+        </Card>
+        <Card className="p-3.5">
+          <p className="text-[11px] uppercase font-semibold text-slate-500">Upcoming</p>
+          <p className="text-xl font-extrabold text-[#2563EB] mt-0.5">{stats.upcoming}</p>
+        </Card>
+        <Card className="p-3.5">
+          <p className="text-[11px] uppercase font-semibold text-slate-500">Active</p>
+          <p className="text-xl font-extrabold text-emerald-600 mt-0.5">{stats.active}</p>
+        </Card>
+        <Card className="p-3.5">
+          <p className="text-[11px] uppercase font-semibold text-slate-500">Completed</p>
+          <p className="text-xl font-extrabold text-slate-900 dark:text-white mt-0.5">{stats.completed}</p>
+        </Card>
+        <Card className="p-3.5 col-span-2 sm:col-span-1">
+          <p className="text-[11px] uppercase font-semibold text-slate-500">Total Spend</p>
+          <p className="text-xl font-extrabold text-[#2563EB] mt-0.5 tabular-nums">{formatINR(stats.totalSpend)}</p>
+        </Card>
+      </div>
 
-      <Drawer
+      {/* Category Tabs */}
+      <div
+        role="tablist"
+        aria-label="Booking category tabs"
+        className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3"
+      >
+        {TAB_DEFINITIONS.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setPage(1);
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                active
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+              }`}
+            >
+              {tab.label} ({tabCount(tab.id)})
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Search, Date Range, Status Filter & Sorting Bar */}
+      <Card className="p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-4 space-y-1">
+            <label htmlFor="bookings-search" className="block text-[11px] font-semibold uppercase text-slate-500">
+              Search Reference or Vehicle
+            </label>
+            <div className="relative">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                id="bookings-search"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search by booking reference or vehicle name..."
+                className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-2 space-y-1">
+            <label htmlFor="bookings-status-filter" className="block text-[11px] font-semibold uppercase text-slate-500">
+              Status
+            </label>
+            <select
+              id="bookings-status-filter"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="PENDING">Pending</option>
+              <option value="CONFIRMED">Confirmed</option>
+              <option value="READY_FOR_PICKUP">Ready for Pickup</option>
+              <option value="ACTIVE">Active</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="CANCELLED">Cancelled</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+          </div>
+
+          <div className="lg:col-span-2 space-y-1">
+            <label htmlFor="bookings-from-date" className="block text-[11px] font-semibold uppercase text-slate-500">
+              From Date
+            </label>
+            <input
+              id="bookings-from-date"
+              type="date"
+              value={fromDate}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setPage(1);
+              }}
+              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            />
+          </div>
+
+          <div className="lg:col-span-2 space-y-1">
+            <label htmlFor="bookings-to-date" className="block text-[11px] font-semibold uppercase text-slate-500">
+              To Date
+            </label>
+            <input
+              id="bookings-to-date"
+              type="date"
+              value={toDate}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setPage(1);
+              }}
+              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            />
+          </div>
+
+          <div className="lg:col-span-2 space-y-1">
+            <label htmlFor="bookings-sort" className="block text-[11px] font-semibold uppercase text-slate-500">
+              Sort By
+            </label>
+            <select
+              id="bookings-sort"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as SortOption);
+                setPage(1);
+              }}
+              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="amount_desc">Amount: High to Low</option>
+              <option value="amount_asc">Amount: Low to High</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>
+            Showing <strong>{filteredBookings.length}</strong> of <strong>{bookings.length}</strong> bookings
+          </span>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:underline"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset Filters
+            </button>
+          )}
+        </div>
+      </Card>
+
+      {/* Error State */}
+      {loadError && (
+        <Card className="p-6 border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/30 text-center space-y-3" role="alert">
+          <AlertCircle className="h-8 w-8 text-[#DC2626] mx-auto" />
+          <p className="text-sm font-semibold text-[#DC2626]">{loadError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={() => setReloadTick((t) => t + 1)}
+          >
+            Retry
+          </Button>
+        </Card>
+      )}
+
+      {/* Loading State */}
+      {loading && !loadError && (
+        <div className="space-y-3" data-testid="bookings-loading">
+          {[1, 2, 3].map((idx) => (
+            <Card key={idx} className="p-5 animate-pulse">
+              <div className="flex flex-col sm:flex-row gap-4">
+                <div className="w-full sm:w-40 h-24 rounded-xl bg-slate-200 dark:bg-slate-800" />
+                <div className="flex-1 space-y-2.5">
+                  <div className="h-4 w-48 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3 w-72 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3 w-36 rounded bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Empty State */}
+      {!loading && !loadError && filteredBookings.length === 0 && (
+        <Card className="py-12 px-6 text-center space-y-3" data-testid="bookings-empty">
+          <Calendar className="h-10 w-10 text-slate-400 mx-auto" />
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+            {bookings.length === 0 ? 'No Bookings Yet' : 'No Matching Bookings Found'}
+          </h3>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            {bookings.length === 0
+              ? 'You have not placed any vehicle reservations yet. Browse our verified fleet to start your first trip.'
+              : 'No reservations match your active tab, search query, or date filters.'}
+          </p>
+          <div className="flex justify-center gap-2 pt-2">
+            {hasActiveFilters && (
+              <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                Clear Filters
+              </Button>
+            )}
+            <Link to="/customer/browse">
+              <Button type="button" size="sm">
+                Browse Vehicles
+              </Button>
+            </Link>
+          </div>
+        </Card>
+      )}
+
+      {/* Responsive Booking History Cards */}
+      {!loading && !loadError && paginatedBookings.length > 0 && (
+        <div className="space-y-4">
+          {paginatedBookings.map((b) => {
+            const fallbackImg = CATEGORY_IMAGE_MAP[b.vehicleCategory];
+            return (
+              <Card
+                key={b.id}
+                data-testid={`booking-card-${b.referenceCode}`}
+                className="p-4 sm:p-5 hover:border-blue-300 dark:hover:border-blue-800 transition-colors"
+              >
+                <div className="flex flex-col md:flex-row gap-4">
+                  <img
+                    src={getVehicleImage(b)}
+                    alt={b.vehicleName}
+                    onError={(e) => {
+                      if (e.currentTarget.src !== fallbackImg) {
+                        e.currentTarget.src = fallbackImg;
+                      }
+                    }}
+                    className="w-full md:w-44 h-36 md:h-28 object-cover rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0"
+                  />
+
+                  <div className="flex-1 min-w-0 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="font-mono font-bold text-xs px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-[#2563EB]"
+                            data-testid={`booking-ref-${b.referenceCode}`}
+                          >
+                            {b.referenceCode}
+                          </span>
+                          <span className="text-[11px] text-slate-500">OTP: {b.otpCode}</span>
+                        </div>
+                        <h3 className="text-base font-extrabold text-slate-900 dark:text-white mt-1">
+                          {b.vehicleName}
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          {b.vehicleCategory} • Reg: {b.vehicleRegistration}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="text-right mr-1">
+                          <p className="text-[11px] uppercase text-slate-400 font-semibold">Total Amount</p>
+                          <p className="text-base font-extrabold text-[#2563EB] tabular-nums">
+                            {formatINR(b.totalAmount)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-end gap-1">
+                          <StatusBadge status={b.status} />
+                          <StatusBadge status={b.paymentStatus} />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/70 p-2.5 rounded-xl">
+                      <div>
+                        <span className="text-slate-400 block text-[11px]">Pickup</span>
+                        <span className="font-semibold">{formatDateTime(b.pickupDate)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[11px]">Return</span>
+                        <span className="font-semibold">{formatDateTime(b.returnDate)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[11px]">Duration</span>
+                        <span className="font-semibold inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3 text-[#2563EB]" /> {getBookingDurationLabel(b)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        leftIcon={<Eye className="h-3.5 w-3.5" />}
+                        onClick={() => setSelected(b)}
+                      >
+                        Details
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        leftIcon={<Download className="h-3.5 w-3.5" />}
+                        onClick={() => handleDownloadSummary(b)}
+                      >
+                        Download Summary
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                        onClick={() => handleBookAgainClick(b)}
+                      >
+                        Book Again
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        leftIcon={<FileText className="h-3.5 w-3.5" />}
+                        onClick={() => setInvoiceBooking(b)}
+                      >
+                        Invoice
+                      </Button>
+                      {b.status === 'COMPLETED' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          leftIcon={<Star className="h-3.5 w-3.5" />}
+                          onClick={() => setReviewTarget(b)}
+                        >
+                          Review
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            totalItems={filteredBookings.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+          />
+        </div>
+      )}
+
+      {/* Booking Details Modal */}
+      <Modal
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
-        title={selected ? `Booking ${selected.referenceCode}` : ''}
-        subtitle={selected?.vehicleName}
+        title={selected ? `Booking Details • ${selected.referenceCode}` : ''}
+        subtitle={selected ? `${selected.vehicleName} (${selected.vehicleRegistration})` : undefined}
+        size="lg"
       >
         {selected && (
-          <div className="space-y-6 text-sm">
-            <div className="flex items-center justify-between">
-              <StatusBadge status={selected.status} />
-              <span className="font-mono text-xs bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
-                Pickup OTP: <strong>{selected.otpCode}</strong>
-              </span>
+          <div className="space-y-5 text-sm">
+            <div className="flex flex-col sm:flex-row gap-4 items-start">
+              <img
+                src={getVehicleImage(selected)}
+                alt={selected.vehicleName}
+                className="w-full sm:w-44 h-28 object-cover rounded-xl bg-slate-100 dark:bg-slate-800"
+              />
+              <div className="flex-1 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-slate-500">Booking Status:</span>
+                  <StatusBadge status={selected.status} />
+                  <span className="text-slate-500 ml-2">Payment Status:</span>
+                  <StatusBadge status={selected.paymentStatus} />
+                </div>
+                <p className="text-slate-600 dark:text-slate-300">
+                  Pickup OTP: <strong className="font-mono">{selected.otpCode}</strong> • Created:{' '}
+                  <strong>{formatDateTime(selected.createdAt)}</strong>
+                </p>
+                <p className="text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 text-[#2563EB]" />
+                  <span>
+                    {selected.pickupLocation} → {selected.returnLocation}
+                  </span>
+                </p>
+                <p className="text-slate-600 dark:text-slate-300">
+                  Schedule: <strong>{formatDateTime(selected.pickupDate)}</strong> →{' '}
+                  <strong>{formatDateTime(selected.returnDate)}</strong> ({getBookingDurationLabel(selected)})
+                </p>
+                <p className="text-slate-600 dark:text-slate-300">
+                  Insurance: <strong>{getInsurancePlanLabel(selected)}</strong> • Add-ons:{' '}
+                  <strong>{formatSelectedAddons(selected)}</strong>
+                </p>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-900 p-4 rounded-xl text-xs">
-              <div>
-                <p className="text-slate-400">Pickup</p>
-                <p className="font-semibold">{formatDate(selected.pickupDate)}</p>
-              </div>
-              <div>
-                <p className="text-slate-400">Return</p>
-                <p className="font-semibold">{formatDate(selected.returnDate)}</p>
-              </div>
-              <div>
-                <p className="text-slate-400">Total Paid</p>
-                <p className="font-bold text-[#2563EB]">{formatINR(selected.totalAmount)}</p>
-              </div>
-              <div>
-                <p className="text-slate-400">Security Deposit</p>
-                <p className="font-bold">{formatINR(selected.securityDeposit)}</p>
-              </div>
-            </div>
+            <BookingPriceSummary
+              title="Payment & Cost Breakdown"
+              booking={selected}
+              durationType={selected.durationType}
+              insurancePlan={selected.insurancePlan}
+              selectedAddonIds={selected.addons}
+              addonQuantities={selected.addonQuantities}
+              additionalDriver={selected.additionalDriver}
+              couponCode={selected.couponCode}
+            />
 
             <div>
               <h3 className="text-xs font-bold uppercase text-slate-500 mb-3">Booking Status Timeline</h3>
@@ -168,23 +829,158 @@ export const CustomerBookingsPage: React.FC = () => {
                   Request Extension
                 </Button>
               )}
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Download className="h-3.5 w-3.5" />}
+                onClick={() => handleDownloadSummary(selected)}
+              >
+                Download Booking Summary
+              </Button>
               <Button variant="outline" size="sm" onClick={() => setInvoiceBooking(selected)}>
                 Preview Invoice
+              </Button>
+              <Button
+                size="sm"
+                leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  const target = selected;
+                  setSelected(null);
+                  handleBookAgainClick(target);
+                }}
+              >
+                Book Again
               </Button>
             </div>
           </div>
         )}
-      </Drawer>
+      </Modal>
+
+      {/* Book Again Validation Modal (Fresh Availability & Pricing) */}
+      <Modal
+        open={Boolean(rebookState)}
+        onClose={() => setRebookState(null)}
+        title={`Book Again • ${rebookState?.sourceBooking.vehicleName || ''}`}
+        subtitle="Fresh availability check and live INR pricing validation"
+        size="md"
+        footer={
+          rebookState && (
+            <>
+              <Button variant="outline" onClick={() => setRebookState(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={
+                  rebookState.checking ||
+                  !rebookState.vehicle ||
+                  !rebookState.availability?.available ||
+                  !rebookState.quote?.validDates
+                }
+                onClick={() => {
+                  if (!rebookState.vehicle) return;
+                  const targetUrl = `/customer/book?vehicleId=${rebookState.vehicle.id}&pickup=${encodeURIComponent(
+                    rebookState.pickup
+                  )}&return=${encodeURIComponent(rebookState.returnDate)}`;
+                  setRebookState(null);
+                  navigate(targetUrl);
+                }}
+              >
+                Proceed to Booking
+              </Button>
+            </>
+          )
+        }
+      >
+        {rebookState && (
+          <div className="space-y-4 text-xs" data-testid="book-again-modal">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="rebook-pickup" className="block font-semibold uppercase text-slate-500 mb-1">
+                  New Pickup Date & Time
+                </label>
+                <input
+                  id="rebook-pickup"
+                  type="datetime-local"
+                  value={rebookState.pickup}
+                  onChange={(e) =>
+                    void runBookAgainValidation(
+                      rebookState.sourceBooking,
+                      rebookState.vehicle,
+                      e.target.value,
+                      rebookState.returnDate
+                    )
+                  }
+                  className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="rebook-return" className="block font-semibold uppercase text-slate-500 mb-1">
+                  New Return Date & Time
+                </label>
+                <input
+                  id="rebook-return"
+                  type="datetime-local"
+                  value={rebookState.returnDate}
+                  onChange={(e) =>
+                    void runBookAgainValidation(
+                      rebookState.sourceBooking,
+                      rebookState.vehicle,
+                      rebookState.pickup,
+                      e.target.value
+                    )
+                  }
+                  className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+                />
+              </div>
+            </div>
+
+            {rebookState.checking ? (
+              <p className="text-slate-500 font-medium">Checking live availability and current INR rates...</p>
+            ) : rebookState.availability?.available ? (
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-[#16A34A] flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>Vehicle is available for your selected dates.</span>
+              </div>
+            ) : (
+              <div
+                className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-[#DC2626] flex items-center gap-2 font-semibold"
+                role="alert"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{rebookState.availability?.reason || rebookState.error || 'Dates unavailable.'}</span>
+              </div>
+            )}
+
+            {rebookState.quote && rebookState.quote.validDates && (
+              <BookingPriceSummary
+                title="Fresh INR Price Quote"
+                quote={rebookState.quote}
+                durationType={rebookState.sourceBooking.durationType}
+                insurancePlan={rebookState.sourceBooking.insurancePlan}
+                selectedAddonIds={rebookState.sourceBooking.addons}
+                addonQuantities={rebookState.sourceBooking.addonQuantities}
+                additionalDriver={rebookState.sourceBooking.additionalDriver}
+              />
+            )}
+          </div>
+        )}
+      </Modal>
 
       <ConfirmDialog
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
         onConfirm={() => {
           if (!cancelTarget) return;
-          const res = transitionBookingStatus(cancelTarget.id, 'CANCELLED', currentUser?.name || 'Customer', 'Cancelled by customer');
+          const res = transitionBookingStatus(
+            cancelTarget.id,
+            'CANCELLED',
+            currentUser?.name || 'Customer',
+            'Cancelled by customer'
+          );
           if (res.ok) {
             toast.success(`Booking ${cancelTarget.referenceCode} cancelled and simulated refund initiated.`);
             setSelected(null);
+            setReloadTick((t) => t + 1);
           } else {
             toast.error(res.error);
           }
@@ -201,13 +997,16 @@ export const CustomerBookingsPage: React.FC = () => {
         size="sm"
         footer={
           <>
-            <Button variant="outline" onClick={() => setExtendTarget(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setExtendTarget(null)}>
+              Cancel
+            </Button>
             <Button
               onClick={() => {
                 if (!extendTarget) return;
                 requestBookingExtension(extendTarget.id, new Date(newReturnDate).toISOString());
                 toast.success('Extension request sent to Booking Manager');
                 setExtendTarget(null);
+                setReloadTick((t) => t + 1);
               }}
             >
               Submit Request
@@ -216,7 +1015,9 @@ export const CustomerBookingsPage: React.FC = () => {
         }
       >
         <div className="space-y-3">
-          <p className="text-xs text-slate-500">Select new requested return date & time for {extendTarget?.referenceCode}:</p>
+          <p className="text-xs text-slate-500">
+            Select new requested return date & time for {extendTarget?.referenceCode}:
+          </p>
           <input
             type="datetime-local"
             value={newReturnDate}
@@ -233,7 +1034,9 @@ export const CustomerBookingsPage: React.FC = () => {
         size="sm"
         footer={
           <>
-            <Button variant="outline" onClick={() => setReviewTarget(null)}>Close</Button>
+            <Button variant="outline" onClick={() => setReviewTarget(null)}>
+              Close
+            </Button>
             <Button
               onClick={() => {
                 if (!reviewTarget || !reviewComment.trim()) {
