@@ -211,6 +211,22 @@ export const ownerService = {
     return this.getOwnerProfile(ownerId);
   },
 
+  async getOwnerVehicleApprovalStatus(ownerId: string, vehicleId: string): Promise<Vehicle> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.get<Vehicle>(
+        `/owners/${ownerId}/vehicles/${vehicleId}/approval-status`
+      );
+      return data;
+    }
+    const vehicle = useMockRepository
+      .getState()
+      .vehicles.find((v) => v.id === vehicleId && v.ownerId === ownerId);
+    if (!vehicle) {
+      throw new Error('Vehicle not found');
+    }
+    return vehicle;
+  },
+
   async getOwnerVehicles(ownerId: string): Promise<Vehicle[]> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.get<Vehicle[]>(`/owners/${ownerId}/vehicles`);

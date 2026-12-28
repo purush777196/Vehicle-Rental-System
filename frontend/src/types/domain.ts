@@ -103,6 +103,9 @@ export interface Vehicle {
   ownerName: string;
   status: VehicleStatus;
   approvalStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
+  approvalSubmittedAt?: string;
+  approvalReviewedAt?: string;
+  approvalRejectionReason?: string;
   rating: number;
   reviewCount: number;
   totalTrips: number;
