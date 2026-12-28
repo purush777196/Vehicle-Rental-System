@@ -407,12 +407,14 @@ export interface PaymentTransaction {
   customerId: string;
   customerName: string;
   ownerId: string;
+  vehicleName?: string;
   type: 'RENTAL_PAYMENT' | 'SECURITY_DEPOSIT' | 'REFUND' | 'OWNER_PAYOUT' | 'LATE_FEE' | 'DAMAGE_CHARGE';
   method: 'UPI' | 'NET_BANKING' | 'CARD_SIMULATED' | 'WALLET' | 'BANK_TRANSFER';
   amount: number;
   taxAmount: number;
   commissionAmount: number;
-  status: 'SUCCESS' | 'PENDING' | 'FAILED' | 'PROCESSING';
+  status: 'SUCCESS' | 'PENDING' | 'FAILED' | 'PROCESSING' | 'REFUNDED';
+  refundAmount?: number;
   createdAt: string;
   referenceId: string;
   notes?: string;

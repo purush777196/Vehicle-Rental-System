@@ -417,6 +417,32 @@ export const useMockRepository = create<MockRepositoryState>()(
               ? { ...v, status: 'AVAILABLE' }
               : v
           ),
+          payments:
+            breakdown.estimatedRefund > 0
+              ? [
+                  {
+                    id: `pay-ref-${Date.now()}`,
+                    invoiceNumber: `REF-DS-${booking.referenceCode}`,
+                    bookingId: booking.id,
+                    bookingRef: booking.referenceCode,
+                    customerId: booking.customerId,
+                    customerName: booking.customerName,
+                    ownerId: booking.ownerId,
+                    vehicleName: booking.vehicleName,
+                    type: 'REFUND',
+                    method: 'UPI',
+                    amount: breakdown.estimatedRefund,
+                    taxAmount: 0,
+                    commissionAmount: 0,
+                    status: 'REFUNDED',
+                    refundAmount: breakdown.estimatedRefund,
+                    createdAt: now,
+                    referenceId: `SIM-REF-${Date.now()}`,
+                    notes: `Simulated refund for ${booking.referenceCode} (${reason.trim()})`,
+                  },
+                  ...state.payments,
+                ]
+              : state.payments,
           notifications: [
             {
               id: `notif-${Date.now()}`,
