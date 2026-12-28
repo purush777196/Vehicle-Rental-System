@@ -88,6 +88,9 @@ export interface Vehicle {
   transmission: TransmissionType;
   seatingCapacity: number;
   registrationNumber: string;
+  registrationDate?: string;
+  registrationState?: string;
+  registrationAuthority?: string;
   chassisNumber: string;
   color: string;
   mileageKmpl: number;
@@ -406,6 +409,9 @@ export interface MaintenanceRecord {
   vehicleId: string;
   vehicleName: string;
   registrationNumber: string;
+  registrationDate?: string;
+  registrationState?: string;
+  registrationAuthority?: string;
   branchId: string;
   type: 'PREVENTIVE_SERVICE' | 'REPAIR' | 'BREAKDOWN' | 'TYRE_REPLACEMENT' | 'OIL_CHANGE' | 'BATTERY_REPLACEMENT' | 'INSPECTION';
   priority: MaintenancePriority;
