@@ -53,6 +53,7 @@ const OwnerVehicleCreatePage = lazy(() => import('../dashboards/owner/OwnerPages
 const OwnerVehicleEditPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleEditPage })));
 const OwnerVehicleImagesPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleImagesPage })));
 const OwnerVehicleInsurancePage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleInsurancePage })));
+const OwnerVehicleApprovalPage = lazy(() => import('../dashboards/owner/OwnerPages').then((m) => ({ default: m.OwnerVehicleApprovalPage })));
 
 const FleetOverviewPage = lazy(() => import('../dashboards/fleet/FleetPages').then((m) => ({ default: m.FleetOverviewPage })));
 const FleetInventoryPage = lazy(() => import('../dashboards/fleet/FleetPages').then((m) => ({ default: m.FleetInventoryPage })));
@@ -224,6 +225,7 @@ export const AppRoutes: React.FC = () => (
         <Route path="vehicles/:vehicleId/edit" element={<OwnerVehicleEditPage />} />
         <Route path="vehicles/:vehicleId/images" element={<OwnerVehicleImagesPage />} />
         <Route path="vehicles/:vehicleId/insurance" element={<OwnerVehicleInsurancePage />} />
+        <Route path="vehicles/:vehicleId/approval" element={<OwnerVehicleApprovalPage />} />
         <Route path="pricing" element={<OwnerPricingPage />} />
         <Route path="bookings" element={<OwnerBookingsPage />} />
         <Route path="earnings" element={<OwnerEarningsPage />} />
