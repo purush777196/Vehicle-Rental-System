@@ -18,7 +18,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | `maintenanceService.ts` | `/api/maintenance` | `GET /maintenance`, `POST /maintenance`, `PATCH /maintenance/{id}` |
 | `paymentService.ts` | `/api/payments`, `/api/refunds`, `/api/payouts` | `GET /payments`, `POST /payments` |
 | `invoiceService.ts` | `/api/invoices` | `GET /invoices/booking/{bookingId}` |
-| `supportService.ts` | `/api/support` | `GET /support/tickets`, `POST /support/tickets`, `PATCH /support/tickets/{id}` |
+| `supportService.ts` | `/api/support` | `GET /support/tickets`, `GET /support/tickets/my`, `POST /support/tickets`, `POST /support/tickets/{id}/messages`, `PATCH /support/tickets/{id}/close`, `PATCH /support/tickets/{id}` |
 | `analyticsService.ts` | `/api/analytics` | `GET /analytics/revenue-forecast`, `GET /analytics/summary` |
 | `notificationService.ts` | `/api/notifications`, `/api/customers/me/notification-preferences` | `GET /notifications`, `PATCH /notifications/{id}/read`, `PATCH /notifications/read-all`, `DELETE /notifications/{id}`, `GET /customers/me/notification-preferences`, `PUT /customers/me/notification-preferences` |
 | `adminService.ts` | `/api/admin` | `GET /admin/audit-logs`, `GET /admin/coupons` |

@@ -45,10 +45,21 @@ export type TicketCategory =
   | 'BOOKING'
   | 'PAYMENT'
   | 'VEHICLE'
+  | 'REFUND'
+  | 'CANCELLATION'
+  | 'OTHER'
   | 'REFUND_DISPUTE'
   | 'DAMAGE_DISPUTE'
   | 'ROADSIDE_ASSISTANCE'
   | 'GENERAL';
+
+export interface CustomerTicketCreatePayload {
+  subject: string;
+  description: string;
+  category: 'BOOKING' | 'PAYMENT' | 'VEHICLE' | 'REFUND' | 'CANCELLATION' | 'OTHER';
+  priority: 'LOW' | 'MEDIUM' | 'HIGH';
+  bookingRef?: string;
+}
 
 export interface Branch {
   id: string;

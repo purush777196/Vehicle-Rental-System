@@ -249,6 +249,9 @@ export const SupportTicketsPage: React.FC = () => {
               <option value="BOOKING">BOOKING</option>
               <option value="PAYMENT">PAYMENT</option>
               <option value="VEHICLE">VEHICLE</option>
+              <option value="REFUND">REFUND</option>
+              <option value="CANCELLATION">CANCELLATION</option>
+              <option value="OTHER">OTHER</option>
               <option value="REFUND_DISPUTE">REFUND_DISPUTE</option>
               <option value="DAMAGE_DISPUTE">DAMAGE_DISPUTE</option>
               <option value="ROADSIDE_ASSISTANCE">ROADSIDE_ASSISTANCE</option>
