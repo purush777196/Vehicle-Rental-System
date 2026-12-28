@@ -1,4 +1,4 @@
-import type { BookingAddon, InsurancePlan, Vehicle } from '../types/domain';
+import type { Booking, BookingAddon, InsurancePlan, Vehicle } from '../types/domain';
 import { differenceInHours, differenceInCalendarDays, isWeekend, parseISO, isValid } from 'date-fns';
 
 export const BOOKING_ADDONS: BookingAddon[] = [
@@ -324,6 +324,103 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
     taxAmount,
     securityDeposit: safeDeposit,
     totalPayable,
+  };
+}
+
+export interface ExtensionCalculationResult {
+  valid: boolean;
+  error?: string;
+  additionalHours: number;
+  additionalDurationLabel: string;
+  originalAmount: number;
+  additionalAmount: number;
+  revisedTotal: number;
+  quote: PriceCalculationResult | null;
+}
+
+export function calculateExtensionCharges(
+  booking: Booking,
+  vehicle: Vehicle,
+  newReturnIso: string
+): ExtensionCalculationResult {
+  const originalAmount = clampNonNegative(booking.totalAmount);
+  const currentRet = parseISO(booking.returnDate);
+  const nextRet = parseISO(newReturnIso);
+
+  if (!isValid(currentRet) || !isValid(nextRet)) {
+    return {
+      valid: false,
+      error: 'Invalid return date & time.',
+      additionalHours: 0,
+      additionalDurationLabel: '',
+      originalAmount,
+      additionalAmount: 0,
+      revisedTotal: originalAmount,
+      quote: null,
+    };
+  }
+
+  if (nextRet.getTime() <= currentRet.getTime()) {
+    return {
+      valid: false,
+      error: 'New return date & time must be after the current return date & time.',
+      additionalHours: 0,
+      additionalDurationLabel: '',
+      originalAmount,
+      additionalAmount: 0,
+      revisedTotal: originalAmount,
+      quote: null,
+    };
+  }
+
+  const additionalHours = differenceInHours(nextRet, currentRet);
+  if (additionalHours < 2) {
+    return {
+      valid: false,
+      error: 'Minimum rental extension duration is 2 hours.',
+      additionalHours,
+      additionalDurationLabel: '',
+      originalAmount,
+      additionalAmount: 0,
+      revisedTotal: originalAmount,
+      quote: null,
+    };
+  }
+
+  const dateCheck = validateBookingDates(booking.returnDate, newReturnIso);
+  if (!dateCheck.valid) {
+    return {
+      valid: false,
+      error: dateCheck.error,
+      additionalHours,
+      additionalDurationLabel: '',
+      originalAmount,
+      additionalAmount: 0,
+      revisedTotal: originalAmount,
+      quote: null,
+    };
+  }
+
+  const quote = calculateBookingPrice({
+    vehicle,
+    pickupDate: booking.returnDate,
+    returnDate: newReturnIso,
+    durationType: additionalHours < 24 ? 'HOURLY' : 'DAILY',
+    selectedAddonIds: booking.addons,
+    addonQuantities: booking.addonQuantities,
+    additionalDriver: booking.additionalDriver,
+    insurancePlan: booking.insurancePlan,
+  });
+
+  const additionalAmount = clampNonNegative(quote.totalPayable);
+  return {
+    valid: true,
+    additionalHours,
+    additionalDurationLabel: formatRentalDuration(additionalHours),
+    originalAmount,
+    additionalAmount,
+    revisedTotal: originalAmount + additionalAmount,
+    quote,
   };
 }
 

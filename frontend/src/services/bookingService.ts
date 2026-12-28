@@ -67,6 +67,30 @@ export function isCustomerBookingReschedulable(
   return true;
 }
 
+export interface ExtendBookingPayload {
+  bookingId: string;
+  customerId: string;
+  actor: string;
+  newReturnDate: string;
+  reason: string;
+}
+
+export interface ExtendBookingResult {
+  ok: boolean;
+  booking?: Booking;
+  error?: string;
+}
+
+export function isCustomerBookingExtendable(
+  booking: Pick<Booking, 'status' | 'extensionStatus' | 'extensionRequest'>
+): boolean {
+  if (booking.status !== 'ACTIVE') return false;
+  if (booking.extensionStatus === 'PENDING' || booking.extensionRequest?.status === 'PENDING') {
+    return false;
+  }
+  return true;
+}
+
 export interface CreateBookingResult {
   ok: boolean;
   booking?: Booking;
@@ -185,5 +209,32 @@ export const bookingService = {
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().resolveRescheduleRequest(bookingId, approved, actor, note);
+  },
+
+  async requestExtension(payload: ExtendBookingPayload): Promise<ExtendBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<Booking>(`/bookings/${payload.bookingId}/extend`, {
+        newReturnDate: payload.newReturnDate,
+        reason: payload.reason,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().requestBookingExtension(payload);
+  },
+
+  async resolveExtension(
+    bookingId: string,
+    approved: boolean,
+    actor: string,
+    note?: string
+  ): Promise<ExtendBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.patch<Booking>(`/bookings/${bookingId}/extend`, {
+        approved,
+        note,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().resolveExtensionRequest(bookingId, approved, actor, note);
   },
 };
