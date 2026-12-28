@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -24,9 +25,17 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Switch } from '../../components/ui/Switch';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { getEffectiveVerificationStatus, userService } from '../../services/userService';
+import {
+  DEFAULT_CUSTOMER_NOTIFICATION_PREFERENCES,
+  notificationService,
+} from '../../services/notificationService';
 import { DrivingLicenceSection, DrivingLicenceStatusCard } from './DrivingLicenceSection';
 import { useAppStore } from '../../store/appStore';
-import type { CustomerProfile, CustomerProfileUpdatePayload } from '../../types/domain';
+import type {
+  CustomerNotificationPreferences,
+  CustomerProfile,
+  CustomerProfileUpdatePayload,
+} from '../../types/domain';
 import { formatDate } from '../../utils/formatters';
 
 const MOBILE_REGEX = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
@@ -144,8 +153,9 @@ export const CustomerProfilePage: React.FC = () => {
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const [smsAlerts, setSmsAlerts] = useState(true);
-  const [emailInvoices, setEmailInvoices] = useState(true);
+  const [notifPrefs, setNotifPrefs] = useState<CustomerNotificationPreferences>(
+    DEFAULT_CUSTOMER_NOTIFICATION_PREFERENCES
+  );
 
   const {
     register,
@@ -174,6 +184,8 @@ export const CustomerProfilePage: React.FC = () => {
       const data = await userService.getMyProfile(currentUser?.id);
       setProfile(data);
       reset(toFormValues(data));
+      const loadedPrefs = await notificationService.getCustomerPreferences(data.id);
+      setNotifPrefs(loadedPrefs);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to load customer profile.';
       setLoadError(message);
@@ -520,9 +532,45 @@ export const CustomerProfilePage: React.FC = () => {
           </div>
 
           <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <h2 className="text-base font-bold">Notification Preferences</h2>
-            <Switch checked={smsAlerts} onChange={setSmsAlerts} label="SMS Pickup & OTP Alerts" />
-            <Switch checked={emailInvoices} onChange={setEmailInvoices} label="Email GST Invoices" />
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold">Notification Preferences</h2>
+              <Link
+                to="/customer/notification-preferences"
+                className="text-xs font-semibold text-[#2563EB] hover:underline"
+              >
+                Manage all →
+              </Link>
+            </div>
+            <Switch
+              checked={notifPrefs.emailEnabled}
+              onChange={(checked) => {
+                const next = { ...notifPrefs, emailEnabled: checked };
+                setNotifPrefs(next);
+                void notificationService.saveCustomerPreferences(next, profile.id);
+                toast.success('Email notification preference saved');
+              }}
+              label="Email Notifications"
+            />
+            <Switch
+              checked={notifPrefs.smsEnabled}
+              onChange={(checked) => {
+                const next = { ...notifPrefs, smsEnabled: checked };
+                setNotifPrefs(next);
+                void notificationService.saveCustomerPreferences(next, profile.id);
+                toast.success('SMS notification preference saved');
+              }}
+              label="SMS Notifications"
+            />
+            <Switch
+              checked={notifPrefs.inAppEnabled}
+              onChange={(checked) => {
+                const next = { ...notifPrefs, inAppEnabled: checked };
+                setNotifPrefs(next);
+                void notificationService.saveCustomerPreferences(next, profile.id);
+                toast.success('In-App notification preference saved');
+              }}
+              label="In-App Notifications"
+            />
           </div>
         </Card>
       </div>

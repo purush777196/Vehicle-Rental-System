@@ -15,6 +15,8 @@ export const DASHBOARD_NAVIGATION: Record<UserRole, NavItem[]> = {
     { label: 'My Bookings', path: '/customer/bookings', iconName: 'CalendarCheck' },
     { label: 'Favorites & Compare', path: '/customer/favorites', iconName: 'Heart' },
     { label: 'Payments & Invoices', path: '/customer/payments', iconName: 'Receipt' },
+    { label: 'Notifications', path: '/customer/notifications', iconName: 'Bell' },
+    { label: 'Notification Settings', path: '/customer/notification-preferences', iconName: 'BellRing' },
     { label: 'Support & Reviews', path: '/customer/support', iconName: 'LifeBuoy' },
     { label: 'Profile & KYC', path: '/customer/profile', iconName: 'UserCheck' },
   ],
