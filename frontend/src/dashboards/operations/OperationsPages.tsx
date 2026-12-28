@@ -89,9 +89,16 @@ export const OperationsPickupsPage: React.FC = () => {
   const eligible = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
 
   const [selectedId, setSelectedId] = useState(eligible[0]?.id || '');
+  const [referenceQuery, setReferenceQuery] = useState('');
   const [scheduleFilter, setScheduleFilter] = useState<PickupScheduleFilter>('ALL');
-  const scheduleGroups = groupPickupsByDate(bookings, scheduleFilter);
-  const booking = eligible.find((b) => b.id === selectedId) || eligible[0];
+
+  const normalizedQuery = referenceQuery.trim().toLowerCase();
+  const filteredEligible = normalizedQuery
+    ? eligible.filter((b) => b.referenceCode.toLowerCase().includes(normalizedQuery))
+    : eligible;
+
+  const scheduleGroups = groupPickupsByDate(filteredEligible, scheduleFilter);
+  const booking = filteredEligible.find((b) => b.id === selectedId) || filteredEligible[0];
   const vehicle = vehicles.find((v) => v.id === booking?.vehicleId);
 
   const [otpInput, setOtpInput] = useState('');
@@ -150,8 +157,42 @@ export const OperationsPickupsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader title="Pickup Handover & Pre-Rental Inspection" subtitle="Verify OTP, driving licence, odometer, fuel level, and digital agreement signature." />
 
+      <Card className="p-4">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="flex-1">
+            <Input
+              label="Booking Reference Lookup"
+              value={referenceQuery}
+              onChange={(e) => setReferenceQuery(e.target.value)}
+              placeholder="Search by booking reference (e.g. DS-1001)"
+            />
+          </div>
+          {referenceQuery.trim() && (
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => setReferenceQuery('')}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+      </Card>
+
       {!booking ? (
-        <Card><p className="text-sm text-slate-500">No confirmed bookings awaiting pickup right now.</p></Card>
+        <Card className="space-y-2">
+          <p className="text-sm text-slate-500">
+            {normalizedQuery
+              ? `No pickup bookings match reference "${referenceQuery.trim()}".`
+              : 'No confirmed bookings awaiting pickup right now.'}
+          </p>
+          {normalizedQuery && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setReferenceQuery('')}>
+              Clear Search
+            </Button>
+          )}
+        </Card>
       ) : (
         <form onSubmit={handleCompleteHandover} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-7 space-y-4">
@@ -162,7 +203,7 @@ export const OperationsPickupsPage: React.FC = () => {
                 onChange={(e) => setSelectedId(e.target.value)}
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
               >
-                {eligible.map((b) => (
+                {filteredEligible.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.referenceCode} — {b.vehicleName} ({b.customerName}) • {formatDateTime(b.pickupDate)}
                   </option>
