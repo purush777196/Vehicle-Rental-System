@@ -23,8 +23,9 @@ import { Modal } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Input';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import { FileUploadPreview } from '../../components/common/FileUploadPreview';
+import { BookingTrackingModal } from '../../components/common/BookingTrackingModal';
 import { getVehicleGalleryImages } from '../../utils/vehicleImages';
-import { formatDate, formatINR } from '../../utils/formatters';
+import { formatDate, formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
 const OWNER_CHART_DATA = [
@@ -422,10 +423,14 @@ export const OwnerPricingPage: React.FC = () => {
 };
 
 export const OwnerBookingsPage: React.FC = () => {
-  const { bookings, owners, transitionBookingStatus } = useMockRepository();
+  const { bookings, owners, transitionBookingStatus, resolveExtensionRequest } = useMockRepository();
   const currentUser = useAppStore((s) => s.currentUser);
+  const [trackBookingId, setTrackBookingId] = useState<string | null>(null);
   const owner = owners[0];
   const myBookings = bookings.filter((b) => b.ownerId === owner.id);
+  const pendingExtensions = myBookings.filter(
+    (b) => b.extensionStatus === 'PENDING' || b.extensionRequest?.status === 'PENDING'
+  );
 
   const columns: ColumnDef<Booking>[] = [
     { key: 'ref', header: 'Ref', render: (b) => <span className="font-mono text-xs font-bold text-[#2563EB]">{b.referenceCode}</span> },
@@ -437,26 +442,93 @@ export const OwnerBookingsPage: React.FC = () => {
     {
       key: 'act',
       header: 'Actions',
-      render: (b) =>
-        b.status === 'PENDING' ? (
-          <div className="flex gap-1.5">
-            <Button size="sm" variant="success" onClick={() => transitionBookingStatus(b.id, 'CONFIRMED', currentUser?.name || owner.name, 'Approved by owner')}>
-              Accept
-            </Button>
-            <Button size="sm" variant="danger" onClick={() => transitionBookingStatus(b.id, 'REJECTED', currentUser?.name || owner.name, 'Rejected by owner')}>
-              Reject
-            </Button>
-          </div>
-        ) : (
-          <span className="text-xs text-slate-400">—</span>
-        ),
+      render: (b) => (
+        <div className="flex flex-wrap gap-1.5">
+          {b.status === 'PENDING' && (
+            <>
+              <Button size="sm" variant="success" onClick={() => transitionBookingStatus(b.id, 'CONFIRMED', currentUser?.name || owner.name, 'Approved by owner')}>
+                Accept
+              </Button>
+              <Button size="sm" variant="danger" onClick={() => transitionBookingStatus(b.id, 'REJECTED', currentUser?.name || owner.name, 'Rejected by owner')}>
+                Reject
+              </Button>
+            </>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setTrackBookingId(b.id)}>
+            Track
+          </Button>
+        </div>
+      ),
     },
   ];
 
   return (
     <div className="space-y-6">
       <PageHeader title="Booking Requests & Active Monitoring" subtitle="Review incoming reservations and monitor ongoing rentals." />
+      {pendingExtensions.length > 0 && (
+        <Card className="space-y-3" data-testid="owner-pending-extensions">
+          <h2 className="text-base font-bold">
+            Pending Rental Extensions ({pendingExtensions.length})
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pendingExtensions.map((b) => (
+              <div
+                key={b.id}
+                className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 text-xs space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">
+                    {b.referenceCode} • {b.vehicleName}
+                  </span>
+                  <StatusBadge status="PENDING" />
+                </div>
+                <p className="text-slate-600 dark:text-slate-300">
+                  Requested Return:{' '}
+                  <strong>
+                    {formatDateTime(b.extensionRequest?.requestedReturnDate || b.extensionRequestedTo || '')}
+                  </strong>
+                  {b.extensionRequest
+                    ? ` (+${formatINR(b.extensionRequest.additionalAmount)})`
+                    : ''}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="success"
+                    onClick={() => {
+                      const res = resolveExtensionRequest(
+                        b.id,
+                        true,
+                        currentUser?.name || owner.name
+                      );
+                      if (res.ok) toast.success(`Extension approved for ${b.referenceCode}`);
+                      else toast.error(res.error);
+                    }}
+                  >
+                    Approve Extension
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      resolveExtensionRequest(b.id, false, currentUser?.name || owner.name);
+                      toast.info(`Extension declined for ${b.referenceCode}`);
+                    }}
+                  >
+                    Decline Extension
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       <DataTable data={myBookings} columns={columns} keyExtractor={(b) => b.id} searchKeys={(b) => `${b.referenceCode} ${b.vehicleName} ${b.customerName}`} />
+      <BookingTrackingModal
+        bookingId={trackBookingId}
+        viewer={{ role: currentUser?.role || 'VEHICLE_OWNER' }}
+        onClose={() => setTrackBookingId(null)}
+      />
     </div>
   );
 };
@@ -492,51 +564,7 @@ export const OwnerEarningsPage: React.FC = () => {
   );
 };
 
-export const OwnerProfilePage: React.FC = () => {
-  const { owners, reviews, replyToReview, updateOwner } = useMockRepository();
-  const owner = owners[0];
-  const [bizName, setBizName] = useState(owner.businessName);
-  const [gst, setGst] = useState(owner.gstNumber);
-
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Owner Business Profile & Customer Reviews" subtitle="Manage business KYC details and respond to renter reviews." />
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Card className="lg:col-span-5 space-y-4">
-          <div className="flex justify-between items-center">
-            <h2 className="text-base font-bold">Business Verification</h2>
-            <StatusBadge status={owner.verificationStatus} />
-          </div>
-          <Input label="Business Name" value={bizName} onChange={(e) => setBizName(e.target.value)} />
-          <Input label="GSTIN" value={gst} onChange={(e) => setGst(e.target.value)} />
-          <Input label="Settlement Bank" value={owner.bankAccountMasked} readOnly />
-          <Button onClick={() => { updateOwner(owner.id, { businessName: bizName, gstNumber: gst }); toast.success('Owner details saved'); }}>
-            Update Business Profile
-          </Button>
-        </Card>
-
-        <Card className="lg:col-span-7 space-y-4">
-          <h2 className="text-base font-bold">Recent Customer Reviews</h2>
-          <div className="space-y-3">
-            {reviews.slice(0, 5).map((r) => (
-              <div key={r.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                <div className="flex justify-between font-bold">
-                  <span>{r.vehicleName} • {r.customerName}</span>
-                  <span>{r.rating}★</span>
-                </div>
-                <p className="text-slate-600 dark:text-slate-300">{r.comment}</p>
-                {r.ownerReply ? (
-                  <p className="text-[#2563EB] font-medium">Owner Reply: {r.ownerReply}</p>
-                ) : (
-                  <Button size="sm" variant="outline" onClick={() => { replyToReview(r.id, 'Thank you for riding with our fleet!'); toast.success('Reply posted'); }}>
-                    Post Thank-You Reply
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
-    </div>
-  );
-};
+export { OwnerProfilePage } from './OwnerProfilePage';
+export { OwnerOnboardingPage } from './OwnerOnboardingPage';
+export { OwnerDocumentsPage } from './OwnerDocumentsPage';
+export { OwnerVerificationStatusPage } from './OwnerVerificationStatusPage';

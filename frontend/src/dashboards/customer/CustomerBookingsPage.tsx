@@ -13,8 +13,10 @@ import {
   startOfDay,
 } from 'date-fns';
 import {
+  Activity,
   AlertCircle,
   Calendar,
+  CalendarClock,
   CalendarPlus,
   CheckCircle2,
   Clock,
@@ -32,7 +34,7 @@ import { toast } from 'sonner';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
-import { bookingService } from '../../services/bookingService';
+import { bookingService, isCustomerBookingExtendable, isCustomerBookingReschedulable } from '../../services/bookingService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import type { Booking, BookingStatus, Vehicle } from '../../types/domain';
 import {
@@ -47,8 +49,11 @@ import { formatDateTime, formatINR } from '../../utils/formatters';
 import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
 import { PageHeader } from '../../components/common/PageHeader';
 import { BookingCancellationModal } from '../../components/common/BookingCancellationModal';
+import { BookingExtensionModal } from '../../components/common/BookingExtensionModal';
 import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
+import { BookingRescheduleModal } from '../../components/common/BookingRescheduleModal';
 import { BookingTimeline } from '../../components/common/BookingTimeline';
+import { BookingTrackingModal } from '../../components/common/BookingTrackingModal';
 import { InvoicePreviewModal } from '../../components/common/InvoicePreviewModal';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -119,7 +124,7 @@ interface RebookValidationState {
 export const CustomerBookingsPage: React.FC = () => {
   const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
-  const { vehicles, requestBookingExtension, addReview } = useMockRepository();
+  const { vehicles, addReview } = useMockRepository();
 
   const customerId = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
 
@@ -141,8 +146,9 @@ export const CustomerBookingsPage: React.FC = () => {
   const [selected, setSelected] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<Booking | null>(null);
   const [extendTarget, setExtendTarget] = useState<Booking | null>(null);
-  const [newReturnDate, setNewReturnDate] = useState('2026-12-26T18:00');
+  const [trackBookingId, setTrackBookingId] = useState<string | null>(null);
   const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
@@ -719,6 +725,55 @@ export const CustomerBookingsPage: React.FC = () => {
                       </div>
                     )}
 
+                    {b.rescheduleRequest && (
+                      <div
+                        data-testid={`reschedule-banner-${b.referenceCode}`}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/50 px-3 py-2 rounded-xl text-slate-700 dark:text-slate-200"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">Reschedule Request:</span>
+                          <StatusBadge status={b.rescheduleRequest.status} />
+                          <span>
+                            Requested: {formatDateTime(b.rescheduleRequest.requestedPickupDate)} →{' '}
+                            {formatDateTime(b.rescheduleRequest.requestedReturnDate)}
+                          </span>
+                        </div>
+                        <span className="font-semibold text-[#2563EB]">
+                          Price Diff:{' '}
+                          {b.rescheduleRequest.priceDifference > 0
+                            ? `+${formatINR(b.rescheduleRequest.priceDifference)}`
+                            : b.rescheduleRequest.priceDifference < 0
+                              ? `-${formatINR(Math.abs(b.rescheduleRequest.priceDifference))}`
+                              : formatINR(0)}
+                        </span>
+                      </div>
+                    )}
+
+                    {(b.extensionRequest || (b.extensionStatus && b.extensionStatus !== 'NONE')) && (
+                      <div
+                        data-testid={`extension-banner-${b.referenceCode}`}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-3 py-2 rounded-xl text-slate-700 dark:text-slate-200"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">Extension Request:</span>
+                          <StatusBadge status={b.extensionRequest?.status || b.extensionStatus || 'PENDING'} />
+                          {(b.extensionRequest?.requestedReturnDate || b.extensionRequestedTo) && (
+                            <span>
+                              Requested Return:{' '}
+                              {formatDateTime(
+                                b.extensionRequest?.requestedReturnDate || b.extensionRequestedTo || ''
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        {b.extensionRequest && (
+                          <span className="font-semibold text-[#2563EB]">
+                            +{formatINR(b.extensionRequest.additionalAmount)} ({b.extensionRequest.additionalDurationLabel})
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button
                         type="button"
@@ -728,6 +783,15 @@ export const CustomerBookingsPage: React.FC = () => {
                         onClick={() => setSelected(b)}
                       >
                         Details
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        leftIcon={<Activity className="h-3.5 w-3.5" />}
+                        onClick={() => setTrackBookingId(b.id)}
+                      >
+                        Track Booking
                       </Button>
                       <Button
                         type="button"
@@ -764,6 +828,28 @@ export const CustomerBookingsPage: React.FC = () => {
                           onClick={() => setReviewTarget(b)}
                         >
                           Review
+                        </Button>
+                      )}
+                      {isCustomerBookingReschedulable(b) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          leftIcon={<CalendarClock className="h-3.5 w-3.5" />}
+                          onClick={() => setRescheduleTarget(b)}
+                        >
+                          Reschedule Booking
+                        </Button>
+                      )}
+                      {isCustomerBookingExtendable(b) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          leftIcon={<CalendarPlus className="h-3.5 w-3.5" />}
+                          onClick={() => setExtendTarget(b)}
+                        >
+                          Extend Rental
                         </Button>
                       )}
                       {isCustomerBookingCancellable(b) && (
@@ -858,12 +944,97 @@ export const CustomerBookingsPage: React.FC = () => {
               couponCode={selected.couponCode}
             />
 
+            {selected.rescheduleHistory && selected.rescheduleHistory.length > 0 && (
+              <div data-testid="reschedule-history-section">
+                <h3 className="text-xs font-bold uppercase text-slate-500 mb-2">
+                  Rescheduling History ({selected.rescheduleHistory.length})
+                </h3>
+                <div className="space-y-2">
+                  {selected.rescheduleHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-xs space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <StatusBadge status={item.status} />
+                        <span className="text-slate-400">{formatDateTime(item.requestedAt)}</span>
+                      </div>
+                      <p className="text-slate-700 dark:text-slate-200">
+                        Requested: <strong>{formatDateTime(item.requestedPickupDate)}</strong> →{' '}
+                        <strong>{formatDateTime(item.requestedReturnDate)}</strong>
+                      </p>
+                      <p className="text-slate-500">
+                        Reason: {item.reason} • Original: {formatINR(item.originalTotalAmount)} → Revised:{' '}
+                        <strong>{formatINR(item.revisedTotalAmount)}</strong>
+                      </p>
+                      {item.resolutionNote && (
+                        <p className="text-slate-500 italic">{item.resolutionNote}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selected.extensionHistory && selected.extensionHistory.length > 0 && (
+              <div data-testid="extension-history-section">
+                <h3 className="text-xs font-bold uppercase text-slate-500 mb-2">
+                  Rental Extension History ({selected.extensionHistory.length})
+                </h3>
+                <div className="space-y-2">
+                  {selected.extensionHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-xs space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <StatusBadge status={item.status} />
+                        <span className="text-slate-400">{formatDateTime(item.requestedAt)}</span>
+                      </div>
+                      <p className="text-slate-700 dark:text-slate-200">
+                        Extended To: <strong>{formatDateTime(item.requestedReturnDate)}</strong> (+{item.additionalDurationLabel})
+                      </p>
+                      <p className="text-slate-500">
+                        Reason: {item.reason} • Additional: +{formatINR(item.additionalAmount)} • Revised Total:{' '}
+                        <strong>{formatINR(item.revisedTotalAmount)}</strong>
+                      </p>
+                      {item.resolutionNote && (
+                        <p className="text-slate-500 italic">{item.resolutionNote}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div>
               <h3 className="text-xs font-bold uppercase text-slate-500 mb-3">Booking Status Timeline</h3>
-              <BookingTimeline events={selected.timeline} />
+              <BookingTimeline booking={selected} events={selected.timeline} />
             </div>
 
             <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Activity className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  const id = selected.id;
+                  setSelected(null);
+                  setTrackBookingId(id);
+                }}
+              >
+                Track Booking
+              </Button>
+              {isCustomerBookingReschedulable(selected) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<CalendarClock className="h-3.5 w-3.5" />}
+                  onClick={() => setRescheduleTarget(selected)}
+                >
+                  Reschedule Booking
+                </Button>
+              )}
               {isCustomerBookingCancellable(selected) && (
                 <Button
                   variant="danger"
@@ -874,9 +1045,14 @@ export const CustomerBookingsPage: React.FC = () => {
                   Cancel Booking
                 </Button>
               )}
-              {['CONFIRMED', 'ACTIVE'].includes(selected.status) && (
-                <Button variant="outline" size="sm" onClick={() => setExtendTarget(selected)}>
-                  Request Extension
+              {isCustomerBookingExtendable(selected) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<CalendarPlus className="h-3.5 w-3.5" />}
+                  onClick={() => setExtendTarget(selected)}
+                >
+                  Extend Rental
                 </Button>
               )}
               <Button
@@ -1016,6 +1192,37 @@ export const CustomerBookingsPage: React.FC = () => {
         )}
       </Modal>
 
+      <BookingTrackingModal
+        bookingId={trackBookingId}
+        viewer={{ customerId, role: currentUser?.role || 'CUSTOMER' }}
+        onClose={() => setTrackBookingId(null)}
+      />
+
+      <BookingRescheduleModal
+        booking={rescheduleTarget}
+        vehicle={rescheduleTarget ? vehicles.find((v) => v.id === rescheduleTarget.vehicleId) || null : null}
+        onClose={() => setRescheduleTarget(null)}
+        onSubmitReschedule={async (target, newPickupDate, newReturnDate, reason) => {
+          const res = await bookingService.requestReschedule({
+            bookingId: target.id,
+            customerId,
+            actor: currentUser?.name || 'Customer',
+            newPickupDate,
+            newReturnDate,
+            reason,
+          });
+          if (!res.ok) {
+            const msg = res.error || 'Unable to submit rescheduling request.';
+            toast.error(msg);
+            throw new Error(msg);
+          }
+          toast.success(`Reschedule request submitted for ${target.referenceCode} (Status: PENDING).`);
+          setRescheduleTarget(null);
+          setSelected(null);
+          setReloadTick((t) => t + 1);
+        }}
+      />
+
       <BookingCancellationModal
         booking={cancelTarget}
         onClose={() => setCancelTarget(null)}
@@ -1045,42 +1252,29 @@ export const CustomerBookingsPage: React.FC = () => {
         }}
       />
 
-      <Modal
-        open={Boolean(extendTarget)}
+      <BookingExtensionModal
+        booking={extendTarget}
+        vehicle={extendTarget ? vehicles.find((v) => v.id === extendTarget.vehicleId) || null : null}
         onClose={() => setExtendTarget(null)}
-        title="Request Rental Extension"
-        size="sm"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setExtendTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                if (!extendTarget) return;
-                requestBookingExtension(extendTarget.id, new Date(newReturnDate).toISOString());
-                toast.success('Extension request sent to Booking Manager');
-                setExtendTarget(null);
-                setReloadTick((t) => t + 1);
-              }}
-            >
-              Submit Request
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <p className="text-xs text-slate-500">
-            Select new requested return date & time for {extendTarget?.referenceCode}:
-          </p>
-          <input
-            type="datetime-local"
-            value={newReturnDate}
-            onChange={(e) => setNewReturnDate(e.target.value)}
-            className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
-          />
-        </div>
-      </Modal>
+        onSubmitExtension={async (target, newReturnIso, reason) => {
+          const res = await bookingService.requestExtension({
+            bookingId: target.id,
+            customerId,
+            actor: currentUser?.name || 'Customer',
+            newReturnDate: newReturnIso,
+            reason,
+          });
+          if (!res.ok) {
+            const msg = res.error || 'Unable to submit extension request.';
+            toast.error(msg);
+            throw new Error(msg);
+          }
+          toast.success(`Rental extension requested for ${target.referenceCode} (Status: PENDING).`);
+          setExtendTarget(null);
+          setSelected(null);
+          setReloadTick((t) => t + 1);
+        }}
+      />
 
       <Modal
         open={Boolean(reviewTarget)}

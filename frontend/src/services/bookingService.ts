@@ -1,6 +1,6 @@
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
-import type { Booking, BookingStatus } from '../types/domain';
+import type { Booking, BookingStatus, BookingStatusEvent } from '../types/domain';
 import {
   calculateBookingPrice,
   type PriceCalculationInput,
@@ -39,6 +39,61 @@ export interface CancelBookingResult {
   ok: boolean;
   booking?: Booking;
   error?: string;
+}
+
+export interface RescheduleBookingPayload {
+  bookingId: string;
+  customerId: string;
+  actor: string;
+  newPickupDate: string;
+  newReturnDate: string;
+  reason: string;
+}
+
+export interface RescheduleBookingResult {
+  ok: boolean;
+  booking?: Booking;
+  error?: string;
+}
+
+export function isCustomerBookingReschedulable(
+  booking: Pick<Booking, 'status' | 'pickupDate' | 'rescheduleRequest'>,
+  now: Date = new Date()
+): boolean {
+  if (!['PENDING', 'CONFIRMED'].includes(booking.status)) return false;
+  const pickupMs = new Date(booking.pickupDate).getTime();
+  if (Number.isNaN(pickupMs) || pickupMs <= now.getTime()) return false;
+  if (booking.rescheduleRequest?.status === 'PENDING') return false;
+  return true;
+}
+
+export interface ExtendBookingPayload {
+  bookingId: string;
+  customerId: string;
+  actor: string;
+  newReturnDate: string;
+  reason: string;
+}
+
+export interface ExtendBookingResult {
+  ok: boolean;
+  booking?: Booking;
+  error?: string;
+}
+
+export interface BookingTimelineResponse {
+  booking: Booking | null;
+  events: BookingStatusEvent[];
+}
+
+export function isCustomerBookingExtendable(
+  booking: Pick<Booking, 'status' | 'extensionStatus' | 'extensionRequest'>
+): boolean {
+  if (booking.status !== 'ACTIVE') return false;
+  if (booking.extensionStatus === 'PENDING' || booking.extensionRequest?.status === 'PENDING') {
+    return false;
+  }
+  return true;
 }
 
 export interface CreateBookingResult {
@@ -131,5 +186,82 @@ export const bookingService = {
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().cancelBooking(payload);
+  },
+
+  async requestReschedule(payload: RescheduleBookingPayload): Promise<RescheduleBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<Booking>(`/bookings/${payload.bookingId}/reschedule`, {
+        newPickupDate: payload.newPickupDate,
+        newReturnDate: payload.newReturnDate,
+        reason: payload.reason,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().requestBookingReschedule(payload);
+  },
+
+  async resolveReschedule(
+    bookingId: string,
+    approved: boolean,
+    actor: string,
+    note?: string
+  ): Promise<RescheduleBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.patch<Booking>(`/bookings/${bookingId}/reschedule`, {
+        approved,
+        note,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().resolveRescheduleRequest(bookingId, approved, actor, note);
+  },
+
+  async requestExtension(payload: ExtendBookingPayload): Promise<ExtendBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<Booking>(`/bookings/${payload.bookingId}/extend`, {
+        newReturnDate: payload.newReturnDate,
+        reason: payload.reason,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().requestBookingExtension(payload);
+  },
+
+  async resolveExtension(
+    bookingId: string,
+    approved: boolean,
+    actor: string,
+    note?: string
+  ): Promise<ExtendBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.patch<Booking>(`/bookings/${bookingId}/extend`, {
+        approved,
+        note,
+      });
+      return { ok: true, booking: data };
+    }
+    return useMockRepository.getState().resolveExtensionRequest(bookingId, approved, actor, note);
+  },
+
+  async getBookingTimeline(
+    bookingId: string,
+    viewer?: { customerId?: string; role?: string }
+  ): Promise<BookingTimelineResponse> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.get<BookingTimelineResponse>(
+        `/bookings/${bookingId}/timeline`
+      );
+      return data;
+    }
+
+    const booking =
+      useMockRepository.getState().bookings.find((b) => b.id === bookingId) || null;
+    if (!booking) {
+      return { booking: null, events: [] };
+    }
+    if (viewer?.role === 'CUSTOMER' && viewer.customerId && booking.customerId !== viewer.customerId) {
+      throw new Error('You are not authorized to view this booking timeline.');
+    }
+    return { booking, events: booking.timeline || [] };
   },
 };

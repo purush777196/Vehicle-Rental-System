@@ -4,6 +4,8 @@ import type {
   AppNotification,
   AuditLog,
   Booking,
+  BookingExtensionRecord,
+  BookingRescheduleRecord,
   BookingStatus,
   Branch,
   Coupon,
@@ -45,7 +47,12 @@ import {
   calculateCancellationBreakdown,
   isCustomerBookingCancellable,
 } from '../utils/cancellationPolicy';
-import { formatINR } from '../utils/formatters';
+import {
+  calculateBookingPrice,
+  calculateExtensionCharges,
+  validateBookingDates,
+} from '../utils/bookingCalculator';
+import { formatDateTime, formatINR } from '../utils/formatters';
 
 /**
  * Validated booking lifecycle transitions.
@@ -114,8 +121,33 @@ export interface MockRepositoryState {
     remarks?: string;
   }) => { ok: boolean; booking?: Booking; error?: string };
   transitionBookingStatus: (bookingId: string, nextStatus: BookingStatus, actor: string, note: string) => { ok: boolean; error?: string };
-  requestBookingExtension: (bookingId: string, newReturnIso: string) => void;
-  resolveExtensionRequest: (bookingId: string, approved: boolean, actor: string) => void;
+  requestBookingExtension: (params: {
+    bookingId: string;
+    customerId: string;
+    actor: string;
+    newReturnDate: string;
+    reason: string;
+  }) => { ok: boolean; booking?: Booking; error?: string };
+  resolveExtensionRequest: (
+    bookingId: string,
+    approved: boolean,
+    actor: string,
+    note?: string
+  ) => { ok: boolean; booking?: Booking; error?: string };
+  requestBookingReschedule: (params: {
+    bookingId: string;
+    customerId: string;
+    actor: string;
+    newPickupDate: string;
+    newReturnDate: string;
+    reason: string;
+  }) => { ok: boolean; booking?: Booking; error?: string };
+  resolveRescheduleRequest: (
+    bookingId: string,
+    approved: boolean,
+    actor: string,
+    note?: string
+  ) => { ok: boolean; booking?: Booking; error?: string };
   addInspection: (inspection: InspectionRecord) => void;
 
   // Finance actions
@@ -385,6 +417,32 @@ export const useMockRepository = create<MockRepositoryState>()(
               ? { ...v, status: 'AVAILABLE' }
               : v
           ),
+          payments:
+            breakdown.estimatedRefund > 0
+              ? [
+                  {
+                    id: `pay-ref-${Date.now()}`,
+                    invoiceNumber: `REF-DS-${booking.referenceCode}`,
+                    bookingId: booking.id,
+                    bookingRef: booking.referenceCode,
+                    customerId: booking.customerId,
+                    customerName: booking.customerName,
+                    ownerId: booking.ownerId,
+                    vehicleName: booking.vehicleName,
+                    type: 'REFUND',
+                    method: 'UPI',
+                    amount: breakdown.estimatedRefund,
+                    taxAmount: 0,
+                    commissionAmount: 0,
+                    status: 'REFUNDED',
+                    refundAmount: breakdown.estimatedRefund,
+                    createdAt: now,
+                    referenceId: `SIM-REF-${Date.now()}`,
+                    notes: `Simulated refund for ${booking.referenceCode} (${reason.trim()})`,
+                  },
+                  ...state.payments,
+                ]
+              : state.payments,
           notifications: [
             {
               id: `notif-${Date.now()}`,
@@ -466,35 +524,663 @@ export const useMockRepository = create<MockRepositoryState>()(
         return { ok: true };
       },
 
-      requestBookingExtension: (bookingId, newReturnIso) =>
-        set((state) => ({
-          bookings: state.bookings.map((b) =>
-            b.id === bookingId
-              ? { ...b, extensionRequestedTo: newReturnIso, extensionStatus: 'PENDING' }
-              : b
-          ),
-        })),
+      requestBookingExtension: ({ bookingId, customerId, actor, newReturnDate, reason }) => {
+        const state = get();
+        const booking = state.bookings.find((b) => b.id === bookingId);
+        if (!booking) return { ok: false, error: 'Booking not found.' };
+        if (booking.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to extend this booking.' };
+        }
+        if (booking.status !== 'ACTIVE') {
+          return {
+            ok: false,
+            error: `Only ACTIVE rentals can be extended. Current status is ${booking.status}.`,
+          };
+        }
+        if (booking.extensionStatus === 'PENDING' || booking.extensionRequest?.status === 'PENDING') {
+          return {
+            ok: false,
+            error: 'An extension request is already pending approval for this booking.',
+          };
+        }
+        if (!reason.trim()) {
+          return { ok: false, error: 'Please provide a reason for the rental extension.' };
+        }
 
-      resolveExtensionRequest: (bookingId, approved, actor) =>
-        set((state) => ({
-          bookings: state.bookings.map((b) => {
-            if (b.id !== bookingId) return b;
-            return {
-              ...b,
-              returnDate: approved && b.extensionRequestedTo ? b.extensionRequestedTo : b.returnDate,
-              extensionStatus: approved ? 'APPROVED' : 'REJECTED',
-              timeline: [
-                ...b.timeline,
-                {
-                  status: b.status,
-                  timestamp: new Date().toISOString(),
-                  actor,
-                  note: approved ? 'Rental extension approved' : 'Rental extension declined',
-                },
-              ],
-            };
-          }),
-        })),
+        const vehicle = state.vehicles.find((v) => v.id === booking.vehicleId);
+        if (!vehicle) {
+          return { ok: false, error: 'Associated vehicle was not found.' };
+        }
+
+        const nextRetDt = new Date(newReturnDate);
+        if (Number.isNaN(nextRetDt.getTime())) {
+          return { ok: false, error: 'Invalid return date & time.' };
+        }
+        const nextRetIso = nextRetDt.toISOString();
+
+        const extCalc = calculateExtensionCharges(booking, vehicle, nextRetIso);
+        if (!extCalc.valid) {
+          return { ok: false, error: extCalc.error || 'Invalid extension duration.' };
+        }
+
+        const avail = state.checkVehicleAvailability(
+          booking.vehicleId,
+          booking.returnDate,
+          nextRetIso,
+          booking.id
+        );
+        if (!avail.available) {
+          return {
+            ok: false,
+            error: `Extended period conflicts with existing reservation (${avail.conflictRef || 'unavailable'}).`,
+          };
+        }
+
+        const startKey = booking.returnDate.slice(0, 10);
+        const endKey = nextRetIso.slice(0, 10);
+        const blockedConflict = (vehicle.blockedDates || []).find(
+          (d) => d.slice(0, 10) >= startKey && d.slice(0, 10) <= endKey
+        );
+        if (blockedConflict) {
+          return { ok: false, error: `Vehicle is owner-blocked on ${blockedConflict}.` };
+        }
+
+        const activeMaint = state.maintenance.find(
+          (m) =>
+            m.vehicleId === booking.vehicleId &&
+            ['SCHEDULED', 'IN_PROGRESS', 'OVERDUE', 'EMERGENCY'].includes(m.status) &&
+            m.scheduledDate.slice(0, 10) >= startKey &&
+            m.scheduledDate.slice(0, 10) <= endKey
+        );
+        if (activeMaint) {
+          return {
+            ok: false,
+            error: `Extended period conflicts with scheduled maintenance (${activeMaint.type} on ${activeMaint.scheduledDate}).`,
+          };
+        }
+
+        const nowIso = new Date().toISOString();
+        const extRecord: BookingExtensionRecord = {
+          id: `ext-${Date.now()}`,
+          originalReturnDate: booking.returnDate,
+          requestedReturnDate: nextRetIso,
+          additionalHours: extCalc.additionalHours,
+          additionalDurationLabel: extCalc.additionalDurationLabel,
+          originalTotalAmount: booking.totalAmount,
+          additionalAmount: extCalc.additionalAmount,
+          revisedTotalAmount: extCalc.revisedTotal,
+          reason: reason.trim(),
+          status: 'PENDING',
+          requestedAt: nowIso,
+        };
+
+        // Preserve original returnDate & totalAmount until approved
+        const updatedBooking: Booking = {
+          ...booking,
+          extensionRequestedTo: nextRetIso,
+          extensionStatus: 'PENDING',
+          extensionRequest: extRecord,
+          extensionHistory: [extRecord, ...(booking.extensionHistory || [])],
+          timeline: [
+            ...booking.timeline,
+            {
+              status: booking.status,
+              timestamp: nowIso,
+              actor,
+              note: `Extension requested to ${formatDateTime(nextRetIso)} (+${extCalc.additionalDurationLabel}, ${formatINR(extCalc.additionalAmount)}) • Reason: ${extRecord.reason}`,
+            },
+          ],
+        };
+
+        set((prev) => ({
+          bookings: prev.bookings.map((b) => (b.id === bookingId ? updatedBooking : b)),
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              title: 'Rental Extension Requested',
+              message: `${booking.referenceCode} extension to ${formatDateTime(nextRetIso)} submitted (+${formatINR(extCalc.additionalAmount)}).`,
+              category: 'BOOKING',
+              targetRole: 'ALL',
+              read: false,
+              createdAt: nowIso,
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: actor,
+              actorRole: 'CUSTOMER',
+              action: 'BOOKING_EXTENSION_REQUESTED',
+              entityType: 'Booking',
+              entityId: booking.referenceCode,
+              timestamp: nowIso,
+              details: extRecord.reason,
+            },
+            ...prev.auditLogs,
+          ],
+        }));
+
+        return { ok: true, booking: updatedBooking };
+      },
+
+      resolveExtensionRequest: (bookingId, approved, actor, note) => {
+        const state = get();
+        const booking = state.bookings.find((b) => b.id === bookingId);
+        if (!booking || !booking.extensionRequestedTo) {
+          return { ok: false, error: 'Extension request not found.' };
+        }
+        const pendingStatus = booking.extensionRequest?.status || booking.extensionStatus;
+        if (pendingStatus !== 'PENDING') {
+          return { ok: false, error: `Extension request is already ${pendingStatus}.` };
+        }
+
+        const requestedReturn = booking.extensionRequest?.requestedReturnDate || booking.extensionRequestedTo;
+        const nowIso = new Date().toISOString();
+
+        if (!approved) {
+          const rejectedRecord: BookingExtensionRecord | null = booking.extensionRequest
+            ? {
+                ...booking.extensionRequest,
+                status: 'REJECTED',
+                resolvedAt: nowIso,
+                resolvedBy: actor,
+                resolutionNote: note?.trim() || 'Declined; original return schedule retained.',
+              }
+            : null;
+
+          const updatedBooking: Booking = {
+            ...booking,
+            extensionStatus: 'REJECTED',
+            extensionRequest: rejectedRecord,
+            extensionHistory: rejectedRecord
+              ? (booking.extensionHistory || []).map((item) =>
+                  item.id === rejectedRecord.id ? rejectedRecord : item
+                )
+              : booking.extensionHistory,
+            timeline: [
+              ...booking.timeline,
+              {
+                status: booking.status,
+                timestamp: nowIso,
+                actor,
+                note: `Rental extension declined (${rejectedRecord?.resolutionNote || 'rejected'}).`,
+              },
+            ],
+          };
+
+          set((prev) => ({
+            bookings: prev.bookings.map((b) => (b.id === bookingId ? updatedBooking : b)),
+            notifications: [
+              {
+                id: `notif-${Date.now()}`,
+                title: 'Rental Extension Declined',
+                message: `${booking.referenceCode} extension request was declined. Original return date applies.`,
+                category: 'BOOKING',
+                targetRole: 'ALL',
+                read: false,
+                createdAt: nowIso,
+              },
+              ...prev.notifications,
+            ],
+            auditLogs: [
+              {
+                id: `aud-${Date.now()}`,
+                actorName: actor,
+                actorRole: 'STAFF_OR_OWNER',
+                action: 'BOOKING_EXTENSION_REJECTED',
+                entityType: 'Booking',
+                entityId: booking.referenceCode,
+                timestamp: nowIso,
+                details: rejectedRecord?.resolutionNote || 'Extension declined',
+              },
+              ...prev.auditLogs,
+            ],
+          }));
+
+          return { ok: true, booking: updatedBooking };
+        }
+
+        // Revalidate availability before approving extension
+        const avail = state.checkVehicleAvailability(
+          booking.vehicleId,
+          booking.returnDate,
+          requestedReturn,
+          booking.id
+        );
+        if (!avail.available) {
+          return {
+            ok: false,
+            error: `Cannot approve extension: vehicle has an upcoming conflict (${avail.conflictRef || 'unavailable'}).`,
+          };
+        }
+
+        const vehicle = state.vehicles.find((v) => v.id === booking.vehicleId);
+        const startKey = booking.returnDate.slice(0, 10);
+        const endKey = requestedReturn.slice(0, 10);
+        if (
+          vehicle?.blockedDates?.some(
+            (d) => d.slice(0, 10) >= startKey && d.slice(0, 10) <= endKey
+          )
+        ) {
+          return {
+            ok: false,
+            error: 'Cannot approve extension: extended period overlaps owner-blocked dates.',
+          };
+        }
+
+        const activeMaint = state.maintenance.find(
+          (m) =>
+            m.vehicleId === booking.vehicleId &&
+            ['SCHEDULED', 'IN_PROGRESS', 'OVERDUE', 'EMERGENCY'].includes(m.status) &&
+            m.scheduledDate.slice(0, 10) >= startKey &&
+            m.scheduledDate.slice(0, 10) <= endKey
+        );
+        if (activeMaint) {
+          return {
+            ok: false,
+            error: `Cannot approve extension: conflicts with scheduled maintenance (${activeMaint.type}).`,
+          };
+        }
+
+        const extCalc = vehicle
+          ? calculateExtensionCharges(booking, vehicle, requestedReturn)
+          : null;
+        const additionalAmount = extCalc?.valid
+          ? extCalc.additionalAmount
+          : booking.extensionRequest?.additionalAmount ?? 0;
+        const revisedTotal = booking.totalAmount + additionalAmount;
+
+        const approvedRecord: BookingExtensionRecord | null = booking.extensionRequest
+          ? {
+              ...booking.extensionRequest,
+              additionalAmount,
+              revisedTotalAmount: revisedTotal,
+              status: 'APPROVED',
+              resolvedAt: nowIso,
+              resolvedBy: actor,
+              resolutionNote: note?.trim() || 'Availability revalidated and extension approved.',
+            }
+          : null;
+
+        const updatedBooking: Booking = {
+          ...booking,
+          returnDate: requestedReturn,
+          baseAmount: booking.baseAmount + (extCalc?.quote?.baseAmount ?? 0),
+          addonsAmount:
+            booking.addonsAmount +
+            (extCalc?.quote ? extCalc.quote.addonsAmount + extCalc.quote.additionalDriverAmount : 0),
+          insuranceAmount: booking.insuranceAmount + (extCalc?.quote?.insuranceAmount ?? 0),
+          taxAmount: booking.taxAmount + (extCalc?.quote?.taxAmount ?? 0),
+          totalAmount: revisedTotal,
+          extensionStatus: 'APPROVED',
+          extensionRequest: approvedRecord,
+          extensionHistory: approvedRecord
+            ? (booking.extensionHistory || []).map((item) =>
+                item.id === approvedRecord.id ? approvedRecord : item
+              )
+            : booking.extensionHistory,
+          timeline: [
+            ...booking.timeline,
+            {
+              status: booking.status,
+              timestamp: nowIso,
+              actor,
+              note: `Rental extension approved to ${formatDateTime(requestedReturn)} (+${formatINR(additionalAmount)})`,
+            },
+          ],
+        };
+
+        set((prev) => ({
+          bookings: prev.bookings.map((b) => (b.id === bookingId ? updatedBooking : b)),
+          customers: prev.customers.map((c) =>
+            c.id === booking.customerId
+              ? { ...c, totalSpend: c.totalSpend + additionalAmount }
+              : c
+          ),
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              title: 'Rental Extension Approved',
+              message: `${booking.referenceCode} extended to ${formatDateTime(requestedReturn)} (Additional: ${formatINR(additionalAmount)}).`,
+              category: 'BOOKING',
+              targetRole: 'ALL',
+              read: false,
+              createdAt: nowIso,
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: actor,
+              actorRole: 'STAFF_OR_OWNER',
+              action: 'BOOKING_EXTENSION_APPROVED',
+              entityType: 'Booking',
+              entityId: booking.referenceCode,
+              timestamp: nowIso,
+              details: approvedRecord?.resolutionNote || `Extended to ${requestedReturn}`,
+            },
+            ...prev.auditLogs,
+          ],
+        }));
+
+        return { ok: true, booking: updatedBooking };
+      },
+
+      requestBookingReschedule: ({ bookingId, customerId, actor, newPickupDate, newReturnDate, reason }) => {
+        const state = get();
+        const booking = state.bookings.find((b) => b.id === bookingId);
+        if (!booking) return { ok: false, error: 'Booking not found.' };
+        if (booking.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to reschedule this booking.' };
+        }
+        if (!['PENDING', 'CONFIRMED'].includes(booking.status)) {
+          return {
+            ok: false,
+            error: `Bookings in ${booking.status} status cannot be rescheduled. Only PENDING or CONFIRMED bookings are eligible.`,
+          };
+        }
+        const now = new Date();
+        if (new Date(booking.pickupDate).getTime() <= now.getTime()) {
+          return { ok: false, error: 'Rescheduling is only permitted before the scheduled pickup time.' };
+        }
+        if (booking.rescheduleRequest?.status === 'PENDING') {
+          return {
+            ok: false,
+            error: 'A rescheduling request is already pending manager review.',
+          };
+        }
+        if (!reason.trim()) {
+          return { ok: false, error: 'Please provide a reason for rescheduling.' };
+        }
+
+        const startDt = new Date(newPickupDate);
+        const endDt = new Date(newReturnDate);
+        if (Number.isNaN(startDt.getTime()) || Number.isNaN(endDt.getTime())) {
+          return { ok: false, error: 'Invalid pickup or return date format.' };
+        }
+        if (startDt.getTime() <= now.getTime()) {
+          return { ok: false, error: 'New pickup date & time cannot be in the past.' };
+        }
+
+        const dateCheck = validateBookingDates(startDt.toISOString(), endDt.toISOString());
+        if (!dateCheck.valid) {
+          return { ok: false, error: dateCheck.error || 'Invalid rental duration.' };
+        }
+
+        const vehicle = state.vehicles.find((v) => v.id === booking.vehicleId);
+        if (!vehicle) {
+          return { ok: false, error: 'Associated vehicle record was not found.' };
+        }
+
+        const avail = state.checkVehicleAvailability(
+          booking.vehicleId,
+          startDt.toISOString(),
+          endDt.toISOString(),
+          booking.id
+        );
+        if (!avail.available) {
+          return {
+            ok: false,
+            error:
+              avail.conflictRef === 'VEHICLE_UNAVAILABLE'
+                ? 'Vehicle is currently unavailable.'
+                : `Selected dates overlap existing reservation (${avail.conflictRef}).`,
+          };
+        }
+
+        const revisedQuote = calculateBookingPrice({
+          vehicle,
+          pickupDate: startDt.toISOString(),
+          returnDate: endDt.toISOString(),
+          durationType: booking.durationType,
+          selectedAddonIds: booking.addons,
+          addonQuantities: booking.addonQuantities,
+          additionalDriver: booking.additionalDriver,
+          insurancePlan: booking.insurancePlan,
+        });
+
+        const reqTimestamp = now.toISOString();
+        const requestRecord: BookingRescheduleRecord = {
+          id: `rsch-${Date.now()}`,
+          requestedPickupDate: startDt.toISOString(),
+          requestedReturnDate: endDt.toISOString(),
+          originalPickupDate: booking.pickupDate,
+          originalReturnDate: booking.returnDate,
+          originalTotalAmount: booking.totalAmount,
+          revisedTotalAmount: revisedQuote.totalPayable,
+          priceDifference: revisedQuote.totalPayable - booking.totalAmount,
+          reason: reason.trim(),
+          status: 'PENDING',
+          requestedAt: reqTimestamp,
+        };
+
+        // Preserve original pickupDate, returnDate, and totalAmount until approval
+        const updatedBooking: Booking = {
+          ...booking,
+          rescheduleRequest: requestRecord,
+          rescheduleHistory: [requestRecord, ...(booking.rescheduleHistory || [])],
+          timeline: [
+            ...booking.timeline,
+            {
+              status: booking.status,
+              timestamp: reqTimestamp,
+              actor,
+              note: `Reschedule requested (${formatDateTime(requestRecord.requestedPickupDate)} → ${formatDateTime(requestRecord.requestedReturnDate)}) • Reason: ${requestRecord.reason}`,
+            },
+          ],
+        };
+
+        set((prev) => ({
+          bookings: prev.bookings.map((b) => (b.id === bookingId ? updatedBooking : b)),
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              title: 'Reschedule Request Submitted',
+              message: `${booking.referenceCode} reschedule request (${formatDateTime(requestRecord.requestedPickupDate)}) submitted for approval.`,
+              category: 'BOOKING',
+              targetRole: 'ALL',
+              read: false,
+              createdAt: reqTimestamp,
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: actor,
+              actorRole: 'CUSTOMER',
+              action: 'BOOKING_RESCHEDULE_REQUESTED',
+              entityType: 'Booking',
+              entityId: booking.referenceCode,
+              timestamp: reqTimestamp,
+              details: requestRecord.reason,
+            },
+            ...prev.auditLogs,
+          ],
+        }));
+
+        return { ok: true, booking: updatedBooking };
+      },
+
+      resolveRescheduleRequest: (bookingId, approved, actor, note) => {
+        const state = get();
+        const booking = state.bookings.find((b) => b.id === bookingId);
+        if (!booking || !booking.rescheduleRequest) {
+          return { ok: false, error: 'Rescheduling request not found.' };
+        }
+        const pendingReq = booking.rescheduleRequest;
+        if (pendingReq.status !== 'PENDING') {
+          return { ok: false, error: `Rescheduling request is already ${pendingReq.status}.` };
+        }
+
+        const nowIso = new Date().toISOString();
+
+        if (!approved) {
+          const rejectedReq: BookingRescheduleRecord = {
+            ...pendingReq,
+            status: 'REJECTED',
+            resolvedAt: nowIso,
+            resolvedBy: actor,
+            resolutionNote: note?.trim() || 'Declined by manager; original dates preserved.',
+          };
+          const updatedBooking: Booking = {
+            ...booking,
+            rescheduleRequest: rejectedReq,
+            rescheduleHistory: (booking.rescheduleHistory || []).map((item) =>
+              item.id === rejectedReq.id ? rejectedReq : item
+            ),
+            timeline: [
+              ...booking.timeline,
+              {
+                status: booking.status,
+                timestamp: nowIso,
+                actor,
+                note: `Reschedule rejected (${rejectedReq.resolutionNote}). Original schedule preserved.`,
+              },
+            ],
+          };
+
+          set((prev) => ({
+            bookings: prev.bookings.map((b) => (b.id === bookingId ? updatedBooking : b)),
+            notifications: [
+              {
+                id: `notif-${Date.now()}`,
+                title: 'Reschedule Request Declined',
+                message: `${booking.referenceCode} reschedule request was rejected. Your original dates remain active.`,
+                category: 'BOOKING',
+                targetRole: 'ALL',
+                read: false,
+                createdAt: nowIso,
+              },
+              ...prev.notifications,
+            ],
+            auditLogs: [
+              {
+                id: `aud-${Date.now()}`,
+                actorName: actor,
+                actorRole: 'STAFF_OR_OWNER',
+                action: 'BOOKING_RESCHEDULE_REJECTED',
+                entityType: 'Booking',
+                entityId: booking.referenceCode,
+                timestamp: nowIso,
+                details: rejectedReq.resolutionNote || '',
+              },
+              ...prev.auditLogs,
+            ],
+          }));
+
+          return { ok: true, booking: updatedBooking };
+        }
+
+        // Revalidate availability before applying approved changes
+        const avail = state.checkVehicleAvailability(
+          booking.vehicleId,
+          pendingReq.requestedPickupDate,
+          pendingReq.requestedReturnDate,
+          booking.id
+        );
+        if (!avail.available) {
+          return {
+            ok: false,
+            error: `Cannot approve reschedule: selected period now conflicts (${avail.conflictRef || 'unavailable'}).`,
+          };
+        }
+
+        const vehicle = state.vehicles.find((v) => v.id === booking.vehicleId);
+        const revisedQuote = vehicle
+          ? calculateBookingPrice({
+              vehicle,
+              pickupDate: pendingReq.requestedPickupDate,
+              returnDate: pendingReq.requestedReturnDate,
+              durationType: booking.durationType,
+              selectedAddonIds: booking.addons,
+              addonQuantities: booking.addonQuantities,
+              additionalDriver: booking.additionalDriver,
+              insurancePlan: booking.insurancePlan,
+            })
+          : null;
+
+        const revisedTotal = revisedQuote?.validDates
+          ? revisedQuote.totalPayable
+          : pendingReq.revisedTotalAmount;
+        const spendDelta = revisedTotal - booking.totalAmount;
+
+        const approvedReq: BookingRescheduleRecord = {
+          ...pendingReq,
+          status: 'APPROVED',
+          revisedTotalAmount: revisedTotal,
+          priceDifference: spendDelta,
+          resolvedAt: nowIso,
+          resolvedBy: actor,
+          resolutionNote: note?.trim() || 'Availability revalidated and reschedule approved.',
+        };
+
+        const updatedBooking: Booking = {
+          ...booking,
+          pickupDate: pendingReq.requestedPickupDate,
+          returnDate: pendingReq.requestedReturnDate,
+          durationUnits: revisedQuote?.durationUnits ?? booking.durationUnits,
+          baseAmount: revisedQuote?.baseAmount ?? booking.baseAmount,
+          addonsAmount: revisedQuote
+            ? revisedQuote.addonsAmount + revisedQuote.additionalDriverAmount
+            : booking.addonsAmount,
+          insuranceAmount: revisedQuote?.insuranceAmount ?? booking.insuranceAmount,
+          discountAmount: revisedQuote?.discountAmount ?? booking.discountAmount,
+          taxAmount: revisedQuote?.taxAmount ?? booking.taxAmount,
+          totalAmount: revisedTotal,
+          rescheduleRequest: approvedReq,
+          rescheduleHistory: (booking.rescheduleHistory || []).map((item) =>
+            item.id === approvedReq.id ? approvedReq : item
+          ),
+          timeline: [
+            ...booking.timeline,
+            {
+              status: booking.status,
+              timestamp: nowIso,
+              actor,
+              note: `Reschedule approved (${formatDateTime(approvedReq.requestedPickupDate)} → ${formatDateTime(approvedReq.requestedReturnDate)})`,
+            },
+          ],
+        };
+
+        set((prev) => ({
+          bookings: prev.bookings.map((b) => (b.id === bookingId ? updatedBooking : b)),
+          customers: prev.customers.map((c) =>
+            c.id === booking.customerId
+              ? { ...c, totalSpend: Math.max(0, c.totalSpend + spendDelta) }
+              : c
+          ),
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              title: 'Reschedule Approved',
+              message: `${booking.referenceCode} updated to ${formatDateTime(approvedReq.requestedPickupDate)} → ${formatDateTime(approvedReq.requestedReturnDate)}.`,
+              category: 'BOOKING',
+              targetRole: 'ALL',
+              read: false,
+              createdAt: nowIso,
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: actor,
+              actorRole: 'STAFF_OR_OWNER',
+              action: 'BOOKING_RESCHEDULE_APPROVED',
+              entityType: 'Booking',
+              entityId: booking.referenceCode,
+              timestamp: nowIso,
+              details: approvedReq.resolutionNote || '',
+            },
+            ...prev.auditLogs,
+          ],
+        }));
+
+        return { ok: true, booking: updatedBooking };
+      },
 
       addInspection: (inspection) =>
         set((state) => ({
