@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { differenceInHours, isValid, parseISO } from 'date-fns';
 import type {
   AppNotification,
   AuditLog,
@@ -9,10 +10,12 @@ import type {
   BookingStatus,
   Branch,
   Coupon,
+  CustomerInvoice,
   CustomerProfile,
   FaqItem,
   FleetTransferRequest,
   InspectionRecord,
+  InvoicePaymentStatus,
   MaintenanceRecord,
   PaymentTransaction,
   SparePart,
@@ -50,9 +53,39 @@ import {
 import {
   calculateBookingPrice,
   calculateExtensionCharges,
+  formatRentalDuration,
   validateBookingDates,
 } from '../utils/bookingCalculator';
 import { formatDateTime, formatINR } from '../utils/formatters';
+
+export function computeInvoicePaymentMetrics(
+  booking: Booking,
+  payments: PaymentTransaction[]
+): { paidAmount: number; paymentStatus: InvoicePaymentStatus } {
+  const chargeTxns = payments.filter(
+    (p) =>
+      p.bookingId === booking.id &&
+      ['RENTAL_PAYMENT', 'LATE_FEE', 'DAMAGE_CHARGE'].includes(p.type)
+  );
+  if (chargeTxns.length === 0) {
+    if (booking.paymentStatus === 'PAID') {
+      return { paidAmount: Math.max(0, booking.totalAmount), paymentStatus: 'PAID' };
+    }
+    return { paidAmount: 0, paymentStatus: 'UNPAID' };
+  }
+
+  const paidAmount = chargeTxns
+    .filter((p) => p.status === 'SUCCESS')
+    .reduce((sum, p) => sum + Math.max(0, p.amount), 0);
+
+  if (paidAmount >= booking.totalAmount && booking.totalAmount > 0) {
+    return { paidAmount, paymentStatus: 'PAID' };
+  }
+  if (paidAmount > 0) {
+    return { paidAmount, paymentStatus: 'PARTIALLY_PAID' };
+  }
+  return { paidAmount: 0, paymentStatus: 'UNPAID' };
+}
 
 /**
  * Validated booking lifecycle transitions.
@@ -79,6 +112,7 @@ export interface MockRepositoryState {
   staff: StaffMember[];
   bookings: Booking[];
   payments: PaymentTransaction[];
+  invoices: CustomerInvoice[];
   inspections: InspectionRecord[];
   maintenance: MaintenanceRecord[];
   spareParts: SparePart[];
@@ -150,9 +184,13 @@ export interface MockRepositoryState {
   ) => { ok: boolean; booking?: Booking; error?: string };
   addInspection: (inspection: InspectionRecord) => void;
 
-  // Finance actions
+  // Finance & Invoice actions
   addPayment: (payment: PaymentTransaction) => void;
   updatePaymentStatus: (paymentId: string, status: PaymentTransaction['status']) => void;
+  generateCustomerInvoice: (
+    bookingId: string,
+    customerId: string
+  ) => { ok: boolean; invoice?: CustomerInvoice; alreadyExists?: boolean; error?: string };
 
   // Maintenance actions
   addMaintenance: (record: MaintenanceRecord) => void;
@@ -186,6 +224,7 @@ const INITIAL_DATA = {
   staff: SEED_STAFF,
   bookings: SEED_BOOKINGS,
   payments: SEED_PAYMENTS,
+  invoices: [] as CustomerInvoice[],
   inspections: SEED_INSPECTIONS,
   maintenance: SEED_MAINTENANCE,
   spareParts: SEED_SPARE_PARTS,
@@ -1207,6 +1246,121 @@ export const useMockRepository = create<MockRepositoryState>()(
           payments: state.payments.map((p) => (p.id === paymentId ? { ...p, status } : p)),
         })),
 
+      generateCustomerInvoice: (bookingId, customerId) => {
+        const state = get();
+        const booking = state.bookings.find((b) => b.id === bookingId);
+        if (!booking) {
+          return { ok: false, error: 'Booking not found.' };
+        }
+        if (booking.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to generate an invoice for this booking.' };
+        }
+        if (booking.status === 'REJECTED') {
+          return { ok: false, error: 'Invoices cannot be generated for rejected bookings.' };
+        }
+
+        const existing = state.invoices.find((inv) => inv.bookingId === booking.id);
+        if (existing) {
+          const { paidAmount, paymentStatus } = computeInvoicePaymentMetrics(
+            booking,
+            state.payments
+          );
+          return {
+            ok: true,
+            alreadyExists: true,
+            invoice: { ...existing, paidAmount, paymentStatus, totalAmount: booking.totalAmount },
+          };
+        }
+
+        const existingNumbers = new Set([
+          ...state.invoices.map((i) => i.invoiceNumber),
+          ...state.payments.map((p) => p.invoiceNumber),
+        ]);
+        const linkedPayment = state.payments.find(
+          (p) => p.bookingId === booking.id && p.type === 'RENTAL_PAYMENT'
+        );
+        const year = new Date().getFullYear();
+        let invoiceNumber =
+          linkedPayment?.invoiceNumber &&
+          !state.invoices.some((i) => i.invoiceNumber === linkedPayment.invoiceNumber)
+            ? linkedPayment.invoiceNumber
+            : '';
+
+        if (!invoiceNumber) {
+          let attempt = 0;
+          do {
+            const suffix = String(Math.floor(1000 + Math.random() * 9000));
+            const candidate = `INV-DS-${year}-${suffix}`;
+            if (!existingNumbers.has(candidate)) {
+              invoiceNumber = candidate;
+            }
+            attempt += 1;
+          } while (!invoiceNumber && attempt < 5000);
+        }
+
+        const customer = state.customers.find((c) => c.id === booking.customerId);
+        const pickup = parseISO(booking.pickupDate);
+        const ret = parseISO(booking.returnDate);
+        const durationLabel =
+          isValid(pickup) && isValid(ret)
+            ? formatRentalDuration(Math.max(1, differenceInHours(ret, pickup)))
+            : `${booking.durationUnits} (${booking.durationType.toLowerCase()})`;
+
+        const { paidAmount, paymentStatus } = computeInvoicePaymentMetrics(
+          booking,
+          state.payments
+        );
+
+        const extensionAmount =
+          booking.extensionHistory
+            ?.filter((e) => e.status === 'APPROVED')
+            .reduce((s, e) => s + e.additionalAmount, 0) ?? 0;
+
+        const invoice: CustomerInvoice = {
+          id: `inv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          invoiceNumber,
+          bookingId: booking.id,
+          bookingRef: booking.referenceCode,
+          customerId: booking.customerId,
+          customerName: booking.customerName,
+          customerEmail: customer?.email,
+          customerPhone: booking.customerPhone,
+          customerAddress: customer
+            ? [customer.address, customer.city, customer.state, customer.pinCode]
+                .filter(Boolean)
+                .join(', ')
+            : undefined,
+          vehicleName: booking.vehicleName,
+          vehicleRegistration: booking.vehicleRegistration,
+          rentalDurationLabel: durationLabel,
+          pickupLocation: booking.pickupLocation,
+          returnLocation: booking.returnLocation,
+          pickupDate: booking.pickupDate,
+          returnDate: booking.returnDate,
+          baseAmount: booking.baseAmount,
+          addonsAmount: booking.addonsAmount,
+          insurancePlan: booking.insurancePlan,
+          insuranceAmount: booking.insuranceAmount,
+          extensionAmount,
+          lateFeeAmount: booking.lateFeeAmount,
+          damageChargeAmount: booking.damageChargeAmount,
+          discountAmount: booking.discountAmount,
+          taxAmount: booking.taxAmount,
+          securityDeposit: booking.securityDeposit,
+          totalAmount: booking.totalAmount,
+          paidAmount,
+          paymentStatus,
+          issuedAt: new Date().toISOString(),
+          isDemo: true,
+        };
+
+        set((prev) => ({
+          invoices: [invoice, ...prev.invoices],
+        }));
+
+        return { ok: true, alreadyExists: false, invoice };
+      },
+
       addMaintenance: (record) =>
         set((state) => ({
           maintenance: [record, ...state.maintenance],
@@ -1328,6 +1482,7 @@ export const useMockRepository = create<MockRepositoryState>()(
         owners: state.owners,
         bookings: state.bookings,
         payments: state.payments,
+        invoices: state.invoices,
         inspections: state.inspections,
         maintenance: state.maintenance,
         tickets: state.tickets,

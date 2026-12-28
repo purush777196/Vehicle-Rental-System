@@ -351,6 +351,42 @@ export interface PaymentTransaction {
   notes?: string;
 }
 
+export type InvoicePaymentStatus = 'PAID' | 'UNPAID' | 'PARTIALLY_PAID';
+
+export interface CustomerInvoice {
+  id: string;
+  invoiceNumber: string;
+  bookingId: string;
+  bookingRef: string;
+  customerId: string;
+  customerName: string;
+  customerEmail?: string;
+  customerPhone: string;
+  customerAddress?: string;
+  vehicleName: string;
+  vehicleRegistration: string;
+  rentalDurationLabel: string;
+  pickupLocation: string;
+  returnLocation: string;
+  pickupDate: string;
+  returnDate: string;
+  baseAmount: number;
+  addonsAmount: number;
+  insurancePlan: Booking['insurancePlan'];
+  insuranceAmount: number;
+  extensionAmount: number;
+  lateFeeAmount: number;
+  damageChargeAmount: number;
+  discountAmount: number;
+  taxAmount: number;
+  securityDeposit: number;
+  totalAmount: number;
+  paidAmount: number;
+  paymentStatus: InvoicePaymentStatus;
+  issuedAt: string;
+  isDemo: boolean;
+}
+
 export interface InspectionRecord {
   id: string;
   bookingId: string;
