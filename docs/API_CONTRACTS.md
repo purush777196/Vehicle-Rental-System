@@ -160,6 +160,16 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 - **Authenticated Ownership & Eligibility:** Verify the authenticated customer owns the booking (`@PreAuthorize("hasRole('CUSTOMER')")`) and reject cancellations for `ACTIVE`, `COMPLETED`, `CANCELLED`, `REJECTED`, `NO_SHOW`, or `READY_FOR_PICKUP` statuses — allowing customer cancellation strictly for `PENDING` or `CONFIRMED` bookings.
 - **Transactional Release & Policy Calculation:** Lock the booking and vehicle rows (`SELECT ... FOR UPDATE`), compute cancellation fee and refundable amount from server-side policy (>24 hrs free, <=24 hrs 20% fee, no-show 50% fee), release vehicle availability, set refund status (`REFUNDED` / `REFUND_INITIATED`) separately from `CANCELLED` booking status, and emit cancellation notifications.
 
+## Pending Backend Integration: Booking Rescheduling (`POST` / `PATCH /api/bookings/{id}/reschedule`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot rescheduling controller. Frontend `bookingService.requestReschedule` and `bookingService.resolveReschedule` target `/api/bookings/{id}/reschedule` when `VITE_USE_MOCK_API=false` and delegate to `useMockRepository` when `VITE_USE_MOCK_API=true`.
+
+### Endpoints & Guarantees
+- `POST /api/bookings/{id}/reschedule`: Accepts `{ newPickupDate, newReturnDate, reason }`.
+  - Validates authenticated customer ownership, restricts to `PENDING` or `CONFIRMED` bookings strictly before pickup, rejects past dates/invalid durations, checks overlap against non-cancelled bookings/maintenance/blocked dates (excluding `{id}`), computes original vs revised INR total, preserves original booking dates/total while recording a `PENDING` rescheduling request, and maintains `rescheduleHistory`.
+- `PATCH /api/bookings/{id}/reschedule`: Accepts `{ approved, note }` restricted to authorized `BOOKING_MANAGER`, `OWNER`, or `SUPER_ADMIN` roles.
+  - Revalidates vehicle availability inside a PostgreSQL transaction (`SELECT ... FOR UPDATE`) before applying approved schedule & price updates; if rejected, preserves original booking dates/charges and records the `REJECTED` outcome in `rescheduleHistory` + notifications.
+
 ## Pending Backend Integration: Rental Price Calculation & Add-ons / Insurance (`POST /api/pricing/calculate`)
 
 > **Status:** Pending — `backend/` does not yet contain the Spring Boot pricing, add-on, and insurance policy service. Frontend `bookingService.calculateQuote` posts to `POST /api/pricing/calculate` when `VITE_USE_MOCK_API=false` and uses `calculateBookingPrice` / `sanitizeAddonSelection` in `bookingCalculator.ts` when `VITE_USE_MOCK_API=true`.
