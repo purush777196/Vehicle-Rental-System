@@ -466,4 +466,76 @@ class DriveSphereWorkflowIntegrationTest {
         assertEquals("Kapoor Premium Mobility", profile.get("businessName").asText());
         assertEquals("18 Indiranagar 100ft Rd", profile.get("businessAddress").asText());
     }
+
+    @Test
+    void ownerOnboardingWorkflowAndSelfApprovalPrevention() throws Exception {
+        String ownerToken = login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String adminToken = login("aditya.menon@drivesphere.in", "DriveSphere@123");
+
+        // Owner cannot update another owner's onboarding draft
+        mockMvc.perform(put("/api/owners/own-02/onboarding")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("currentStep", 1))))
+                .andExpect(status().isForbidden());
+
+        // Self-approval attempt via draft or submit must return 403 Forbidden
+        mockMvc.perform(put("/api/owners/own-01/onboarding")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "APPROVED"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/owners/own-01/onboarding/submit")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "APPROVED",
+                                "declarationAccepted", true,
+                                "businessName", "Kapoor Fleet",
+                                "businessAddress", "18 Indiranagar"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        // Save valid draft then submit onboarding for admin verification
+        mockMvc.perform(put("/api/owners/own-01/onboarding")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "currentStep", 2,
+                                "status", "IN_PROGRESS",
+                                "businessName", "Kapoor Mobility Hub"
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult submitRes = mockMvc.perform(post("/api/owners/own-01/onboarding/submit")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Rajesh Kapoor",
+                                "phone", "+91 9820120001",
+                                "businessName", "Kapoor Mobility Hub",
+                                "businessAddress", "18 Indiranagar 100ft Rd",
+                                "city", "Bengaluru",
+                                "state", "Karnataka",
+                                "pinCode", "560038",
+                                "declarationAccepted", true
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("SUBMITTED", objectMapper.readTree(submitRes.getResponse().getContentAsString()).get("status").asText());
+
+        // Admin approves owner -> onboarding status reflects APPROVED
+        mockMvc.perform(patch("/api/admin/owners/own-01/verify")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("verificationStatus", "VERIFIED"))))
+                .andExpect(status().isOk());
+
+        MvcResult obAfter = mockMvc.perform(get("/api/owners/me/onboarding")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("APPROVED", objectMapper.readTree(obAfter.getResponse().getContentAsString()).path("draft").path("status").asText());
+    }
 }

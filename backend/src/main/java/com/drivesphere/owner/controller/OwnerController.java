@@ -1,5 +1,6 @@
 package com.drivesphere.owner.controller;
 
+import com.drivesphere.auth.model.Role;
 import com.drivesphere.auth.security.IdentityService;
 import com.drivesphere.auth.security.UserPrincipal;
 import com.drivesphere.common.dto.DomainDtos.VehicleDto;
@@ -159,17 +160,35 @@ public class OwnerController {
     ) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
         VehicleOwnerDto dto = mapper.toOwnerDto(owner);
-        Map<String, Object> draft = dto.onboarding();
-        if (draft == null) {
-            draft = Map.of(
-                    "currentStep", 0,
-                    "status", "VERIFIED".equals(owner.getVerificationStatus()) ? "APPROVED" : "NOT_STARTED",
-                    "name", owner.getName(),
-                    "email", owner.getEmail(),
-                    "phone", owner.getPhone(),
-                    "businessName", owner.getBusinessName(),
-                    "declarationAccepted", false
-            );
+        Map<String, Object> draft = dto.onboarding() != null
+                ? new LinkedHashMap<>(dto.onboarding())
+                : new LinkedHashMap<>();
+
+        if (draft.isEmpty()) {
+            draft.put("currentStep", 0);
+            draft.put("name", owner.getName());
+            draft.put("email", owner.getEmail());
+            draft.put("phone", owner.getPhone());
+            draft.put("businessName", owner.getBusinessName());
+            draft.put("businessRegistrationNumber", owner.getBusinessRegistrationNumber() == null ? "" : owner.getBusinessRegistrationNumber());
+            draft.put("gstNumber", owner.getGstNumber() == null ? "" : owner.getGstNumber());
+            draft.put("businessAddress", owner.getBusinessAddress() == null ? "" : owner.getBusinessAddress());
+            draft.put("city", owner.getCity() == null ? "" : owner.getCity());
+            draft.put("state", owner.getState() == null ? "" : owner.getState());
+            draft.put("pinCode", owner.getPinCode() == null ? "" : owner.getPinCode());
+            draft.put("declarationAccepted", false);
+        }
+
+        if ("VERIFIED".equalsIgnoreCase(owner.getVerificationStatus())) {
+            draft.put("status", "APPROVED");
+        } else if ("REJECTED".equalsIgnoreCase(owner.getVerificationStatus())) {
+            draft.put("status", "REJECTED");
+        } else {
+            String storedStatus = String.valueOf(draft.getOrDefault("status", "NOT_STARTED")).toUpperCase();
+            if ("APPROVED".equals(storedStatus) || "VERIFIED".equals(storedStatus)) {
+                storedStatus = "IN_PROGRESS";
+            }
+            draft.put("status", storedStatus);
         }
         return Map.of("owner", dto, "draft", draft);
     }
@@ -183,9 +202,21 @@ public class OwnerController {
             @RequestBody Map<String, Object> draft
     ) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
-        owner.setOnboardingJson(jsonHelper.toJson(draft));
+        rejectSelfApprovalAttempt(principal, draft);
+
+        Map<String, Object> sanitized = new LinkedHashMap<>(draft);
+        String requestedStatus = String.valueOf(sanitized.getOrDefault("status", "IN_PROGRESS")).toUpperCase();
+        if (!Set.of("NOT_STARTED", "IN_PROGRESS", "SUBMITTED").contains(requestedStatus)) {
+            requestedStatus = "IN_PROGRESS";
+        }
+        if ("SUBMITTED".equals(requestedStatus) && !"PENDING".equalsIgnoreCase(owner.getVerificationStatus())) {
+            requestedStatus = "IN_PROGRESS";
+        }
+        sanitized.put("status", requestedStatus);
+
+        owner.setOnboardingJson(jsonHelper.toJson(sanitized));
         ownerRepo.save(owner);
-        return draft;
+        return sanitized;
     }
 
     @PostMapping("/{ownerId}/onboarding/submit")
@@ -197,16 +228,64 @@ public class OwnerController {
             @RequestBody Map<String, Object> draft
     ) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
+        rejectSelfApprovalAttempt(principal, draft);
+
+        boolean declarationAccepted = Boolean.parseBoolean(String.valueOf(draft.getOrDefault("declarationAccepted", false)));
+        if (!declarationAccepted) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Declaration acceptance is required to submit onboarding");
+        }
+        String bizName = draft.get("businessName") == null ? "" : String.valueOf(draft.get("businessName")).trim();
+        String bizAddr = draft.get("businessAddress") == null ? "" : String.valueOf(draft.get("businessAddress")).trim();
+        if (bizName.length() < 2 || bizAddr.length() < 5) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Business name and valid business address are required");
+        }
+
+        Object rawDocs = draft.get("documents");
+        if (rawDocs instanceof List<?> docList && !docList.isEmpty()) {
+            boolean missingDoc = docList.stream().anyMatch(item -> {
+                if (!(item instanceof Map<?, ?> m)) return false;
+                boolean req = Boolean.parseBoolean(String.valueOf(m.get("required")));
+                boolean checked = Boolean.parseBoolean(String.valueOf(m.get("checked")));
+                return req && !checked;
+            });
+            if (missingDoc) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "All required onboarding documents must be confirmed");
+            }
+        }
+
         Map<String, Object> next = new LinkedHashMap<>(draft);
         next.put("status", "SUBMITTED");
         next.put("submittedAt", Instant.now().toString());
-        if (draft.get("businessName") != null) owner.setBusinessName(String.valueOf(draft.get("businessName")));
-        if (draft.get("gstNumber") != null) owner.setGstNumber(String.valueOf(draft.get("gstNumber")));
-        if (draft.get("businessAddress") != null) owner.setBusinessAddress(String.valueOf(draft.get("businessAddress")));
+        if (draft.get("name") != null && !String.valueOf(draft.get("name")).isBlank()) {
+            owner.setName(String.valueOf(draft.get("name")).trim());
+        }
+        if (draft.get("phone") != null && !String.valueOf(draft.get("phone")).isBlank()) {
+            owner.setPhone(String.valueOf(draft.get("phone")).trim());
+        }
+        owner.setBusinessName(bizName);
+        if (draft.get("businessRegistrationNumber") != null) {
+            owner.setBusinessRegistrationNumber(String.valueOf(draft.get("businessRegistrationNumber")).trim());
+        }
+        if (draft.get("gstNumber") != null) owner.setGstNumber(String.valueOf(draft.get("gstNumber")).trim());
+        owner.setBusinessAddress(bizAddr);
+        if (draft.get("city") != null) owner.setCity(String.valueOf(draft.get("city")).trim());
+        if (draft.get("state") != null) owner.setState(String.valueOf(draft.get("state")).trim());
+        if (draft.get("pinCode") != null) owner.setPinCode(String.valueOf(draft.get("pinCode")).trim());
         owner.setVerificationStatus("PENDING");
         owner.setOnboardingJson(jsonHelper.toJson(next));
         ownerRepo.save(owner);
         return next;
+    }
+
+    private void rejectSelfApprovalAttempt(UserPrincipal principal, Map<String, Object> draft) {
+        if (principal.role() == Role.SUPER_ADMIN) {
+            return;
+        }
+        String reqStatus = String.valueOf(draft.getOrDefault("status", "")).trim().toUpperCase();
+        String reqVerif = String.valueOf(draft.getOrDefault("verificationStatus", "")).trim().toUpperCase();
+        if ("APPROVED".equals(reqStatus) || "VERIFIED".equals(reqStatus) || "VERIFIED".equals(reqVerif)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Owners cannot self-approve onboarding verification");
+        }
     }
 
     @GetMapping({"/me/documents", "/{ownerId}/documents"})

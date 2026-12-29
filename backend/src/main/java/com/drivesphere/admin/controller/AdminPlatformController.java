@@ -303,6 +303,16 @@ public class AdminPlatformController {
         String status = body.getOrDefault("verificationStatus", "VERIFIED").toUpperCase();
         o.setVerificationStatus(status);
         o.setVerificationRejectionReason(body.get("reason"));
+        if (o.getOnboardingJson() != null && !o.getOnboardingJson().isBlank()) {
+            try {
+                com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+                Map<String, Object> ob = om.readValue(o.getOnboardingJson(), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+                ob.put("status", "VERIFIED".equals(status) ? "APPROVED" : ("REJECTED".equals(status) ? "REJECTED" : "SUBMITTED"));
+                o.setOnboardingJson(om.writeValueAsString(ob));
+            } catch (Exception ignored) {
+                // Keep existing onboarding payload if non-JSON
+            }
+        }
         OwnerProfileEntity saved = ownerRepo.save(o);
 
         pushNotification(o.getId(), "VEHICLE_OWNER", "Owner Verification " + status,
