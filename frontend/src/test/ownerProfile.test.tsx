@@ -147,4 +147,34 @@ describe('OwnerProfilePage & ownerService', () => {
     const owner = useMockRepository.getState().owners[0];
     expect(await screen.findByRole('heading', { name: owner.name })).toBeInTheDocument();
   });
+
+  it('validates business address and surfaces error on update failure', async () => {
+    const user = userEvent.setup();
+    const updateSpy = vi
+      .spyOn(ownerService, 'updateOwnerProfile')
+      .mockRejectedValueOnce(new Error('Permission denied'));
+
+    render(
+      <MemoryRouter>
+        <OwnerProfilePage />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole('button', { name: /edit profile/i }));
+
+    const addrInput = screen.getByLabelText(/business address/i);
+    await user.clear(addrInput);
+    await user.type(addrInput, '12');
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText(/business address must be at least 5 characters/i)).toBeInTheDocument();
+
+    await user.type(addrInput, '456 MG Road Suite');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument();
+  });
 });

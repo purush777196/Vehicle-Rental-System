@@ -1,5 +1,6 @@
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
+import { useAppStore } from '../store/appStore';
 import type {
   OwnerDocumentCategory,
   OwnerDocumentRecord,
@@ -39,12 +40,25 @@ export const ownerService = {
     if (ownerId) {
       return owners.find((o) => o.id === ownerId) ?? null;
     }
+    const currentUser = useAppStore.getState().currentUser;
+    if (currentUser) {
+      const matched = owners.find(
+        (o) =>
+          o.id === currentUser.id ||
+          (currentUser.email && o.email.toLowerCase() === currentUser.email.toLowerCase())
+      );
+      if (matched) return matched;
+    }
     return owners[0];
   },
 
   async updateOwnerProfile(ownerId: string, payload: OwnerProfileUpdatePayload): Promise<VehicleOwner> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.put<VehicleOwner>(`/owners/${ownerId}/profile`, payload);
+      const { currentUser, loginUser } = useAppStore.getState();
+      if (currentUser && currentUser.role === 'VEHICLE_OWNER') {
+        loginUser({ ...currentUser, name: data.name });
+      }
       await syncDashboardFromBackend();
       return data;
     }
@@ -57,6 +71,10 @@ export const ownerService = {
     const updated = useMockRepository.getState().owners.find((o) => o.id === ownerId);
     if (!updated) {
       throw new Error('Failed to update owner profile');
+    }
+    const { currentUser, loginUser } = useAppStore.getState();
+    if (currentUser && currentUser.id === ownerId) {
+      loginUser({ ...currentUser, name: updated.name });
     }
     return updated;
   },
