@@ -43,6 +43,9 @@ export const MaintenanceOverviewPage: React.FC = () => {
     status,
     count: maintenance.filter((m) => m.status === status).length,
   }));
+  const openBreakdowns = maintenance
+    .filter((m) => (m.status === 'EMERGENCY' || m.type === 'BREAKDOWN_REPAIR') && m.status !== 'COMPLETED')
+    .sort((a, b) => new Date(b.scheduledDate).getTime() - new Date(a.scheduledDate).getTime());
   const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
 
   return (
@@ -165,6 +168,35 @@ export const MaintenanceOverviewPage: React.FC = () => {
             </div>
           ))}
         </div>
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold">Breakdown Reports</h2>
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              ({openBreakdowns.length} open)
+            </span>
+          </div>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View Reports
+          </Link>
+        </div>
+        {openBreakdowns.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">No open breakdown reports.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {openBreakdowns.slice(0, 2).map((m) => (
+              <div key={m.id} className="py-2.5 flex justify-between items-center">
+                <div>
+                  <p className="font-bold">{m.vehicleName} ({m.registrationNumber})</p>
+                  <p className="text-slate-500">Reported: {m.scheduledDate}</p>
+                </div>
+                <StatusBadge status={m.status} />
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );
