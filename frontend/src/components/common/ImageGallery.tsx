@@ -1,3 +1,4 @@
+import { vehicleImageUrl } from '../../utils/vehicleImages';
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react';
 import { cn } from '../../utils/formatters';
@@ -39,7 +40,7 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
   }, [fullscreenOpen, safeImages.length]);
 
   const getImageSrc = (idx: number) =>
-    failedUrls[idx] ? fallbackImage : safeImages[idx] || fallbackImage;
+    failedUrls[idx] ? fallbackImage : vehicleImageUrl(safeImages[idx] || fallbackImage);
 
   const currentSrc = getImageSrc(selected);
 

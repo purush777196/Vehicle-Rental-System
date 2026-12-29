@@ -43,6 +43,57 @@ class DriveSphereWorkflowIntegrationTest {
         return root.get("accessToken").asText();
     }
 
+    private org.springframework.mock.web.MockMultipartFile gallery(java.util.List<String> previous,
+            java.util.List<String> order) throws Exception {
+        return new org.springframework.mock.web.MockMultipartFile("gallery", "gallery.json", "application/json",
+                objectMapper.writeValueAsBytes(Map.of("previous", previous, "order", order)));
+    }
+
+    @Test
+    @org.springframework.test.context.jdbc.Sql("/db/migration/V6__vehicle_images.sql")
+    @org.springframework.test.annotation.DirtiesContext
+    void ownerVehicleImages() throws Exception {
+        String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String other = "Bearer " + login("karan.singhania@example.in", "DriveSphere@123");
+        String path = "/api/vehicles/veh-001/images";
+        var original = java.util.List.of("/images/suv.svg");
+        var one = gallery(original, java.util.List.of(""));
+        byte[] png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+        var image = new org.springframework.mock.web.MockMultipartFile("files", "car.png", "image/png", png);
+        mockMvc.perform(multipart(path).file(one).file(image).header("Authorization", other))
+                .andExpect(status().isForbidden());
+        for (byte[] invalid : java.util.List.of(new byte[0], new byte[5 * 1024 * 1024 + 1], "fake".getBytes())) {
+            mockMvc.perform(multipart(path).file(one).file(new org.springframework.mock.web.MockMultipartFile(
+                    "files", "fake.png", "image/png", invalid)).header("Authorization", owner))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(multipart(path).file(one).file(new org.springframework.mock.web.MockMultipartFile(
+                "files", "wrong.jpg", "image/jpeg", png)).header("Authorization", owner))
+                .andExpect(status().isBadRequest());
+        var buffer = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", buffer);
+        var jpg = new org.springframework.mock.web.MockMultipartFile("files", "side.jpg", "image/jpeg", buffer.toByteArray());
+        var webp = new org.springframework.mock.web.MockMultipartFile("files", "rear.webp", "image/webp",
+                java.util.Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA"));
+        var upload = mockMvc.perform(multipart(path).file(gallery(original, java.util.List.of("", "", "")))
+                .file(image).file(jpg).file(webp).header("Authorization", owner)).andExpect(status().isOk()).andReturn();
+        JsonNode urls = objectMapper.readTree(upload.getResponse().getContentAsString());
+        String first = urls.get(0).asText();
+        String second = urls.get(1).asText();
+        String third = urls.get(2).asText();
+        assertArrayEquals(webp.getBytes(), mockMvc.perform(get("/api" + third)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        assertArrayEquals(png, mockMvc.perform(get("/api" + first)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        mockMvc.perform(multipart(path).file(gallery(java.util.List.of(first, second, third), java.util.List.of(second, first)))
+                .header("Authorization", owner)).andExpect(status().isOk());
+        var detail = mockMvc.perform(get("/api/vehicles/veh-001")).andExpect(status().isOk()).andReturn();
+        assertEquals(second, objectMapper.readTree(detail.getResponse().getContentAsString()).path("images").get(0).asText());
+        mockMvc.perform(multipart(path).file(gallery(java.util.List.of(second, first), java.util.List.of(first)))
+                .header("Authorization", owner)).andExpect(status().isOk());
+        mockMvc.perform(get("/api" + second)).andExpect(status().isNotFound());
+    }
+
     @Test
     void ownerVehicleArchival(@Autowired com.drivesphere.finance.repository.PaymentRepository payments) throws Exception {
         String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");

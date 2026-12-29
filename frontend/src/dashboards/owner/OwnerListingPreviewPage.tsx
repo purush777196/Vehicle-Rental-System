@@ -1,3 +1,4 @@
+import { vehicleImageUrl } from '../../utils/vehicleImages';
 import React from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -73,7 +74,7 @@ export const OwnerListingPreviewPage: React.FC = () => {
           <div className="h-64 sm:h-80 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800">
             {vehicle.images[0] ? (
               <img
-                src={vehicle.images[0]}
+                src={vehicleImageUrl(vehicle.images[0])}
                 alt={`${vehicle.brand} ${vehicle.model}`}
                 className="w-full h-full object-cover"
               />

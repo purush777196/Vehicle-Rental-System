@@ -1,3 +1,4 @@
+import { vehicleImageUrl } from '../../utils/vehicleImages';
 import React, { useState } from 'react';
 import {
   Archive,
@@ -206,7 +207,7 @@ export const OwnerVehiclesPage: React.FC = () => {
       header: 'Vehicle',
       render: (v) => (
         <div className="flex items-center gap-3">
-          <img src={v.images[0]} alt={v.name} className="h-10 w-16 object-cover rounded-lg" />
+          <img src={vehicleImageUrl(v.images[0] || '/images/car.svg')} alt={v.name} className="h-10 w-16 object-cover rounded-lg" />
           <div>
             <p className="font-bold">{v.name}</p>
             <p className="text-xs text-slate-500 font-mono">{v.registrationNumber}</p>
@@ -225,6 +226,9 @@ export const OwnerVehiclesPage: React.FC = () => {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => navigate(`/owner/vehicles/${v.id}/edit`)}>
             Edit Vehicle
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => navigate(`/owner/vehicles/${v.id}/images`)}>
+            Manage Images
           </Button>
           <Button
             size="sm"

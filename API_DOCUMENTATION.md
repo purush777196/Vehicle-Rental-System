@@ -38,6 +38,9 @@ Content-Type: `application/json` (except multipart uploads)
 ## Vehicles & Fleet (`/api/vehicles`, `/api/availability`, `/api/fleet`)
 - `GET /api/vehicles` — Catalog with filters (`search`, `category`, `fuelType`, `transmission`, `city`, `brand`, `model`, `minPrice`, `maxPrice`, `minSeats`, `minRating`, `pickupDate`, `returnDate`, `onlyAvailable`, `includeAll`)
 - `GET /api/vehicles/{id}` — Vehicle details
+- `POST /api/vehicles/{id}/images` — Only the vehicle owner can save the ordered gallery. Supply a multipart JSON part named `gallery` with `previous` (current image list) and `order` (retained URLs and empty strings for new files). Each empty string consumes one `files` part in order. The first entry is the cover. Omitting an existing image removes it. A stale list returns 409.
+- `GET /api/vehicles/{id}/images/{imageId}` — Public photo bytes. Resolve returned `/vehicles/` paths against the API base URL. Static `/images/` paths remain frontend assets.
+- Apply Flyway V6 for PostgreSQL image storage. Allow multipart requests up to 41 MB at the proxy for eight JPG, PNG or WebP files of up to 5 MB each.
 - `GET /api/vehicles/{id}/similar` — Similar available vehicles
 - `POST /api/vehicles` — Owner/Fleet/Admin create vehicle
 - `PUT /api/vehicles/{id}` — Owner (own vehicle) / Fleet / Maintenance / Admin update vehicle

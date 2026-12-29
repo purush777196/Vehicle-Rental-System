@@ -1,3 +1,4 @@
+import { ENV } from '../config/env';
 import type { VehicleCategory } from '../types/domain';
 
 export const CATEGORY_IMAGE_MAP: Record<VehicleCategory, string> = {
@@ -20,4 +21,8 @@ export function getVehicleGalleryImages(category: VehicleCategory, vehicleName: 
     `/images/gallery-interior.svg?v=${encodeURIComponent(vehicleName)}`,
     `/images/gallery-cockpit.svg?v=${encodeURIComponent(vehicleName)}`,
   ];
+}
+
+export function vehicleImageUrl(url: string): string {
+  return url.startsWith('/vehicles/') ? ENV.API_BASE_URL.replace(/\/$/, '') + url : url;
 }
