@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Award,
   CalendarCheck,
   CalendarPlus,
   Car,
   Clock,
+  Coins,
   Copy,
   Heart,
   IndianRupee,
@@ -30,12 +32,22 @@ import { Button } from '../../components/ui/Button';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { PageHeader } from '../../components/common/PageHeader';
 import { VehicleCard } from '../../components/common/VehicleCard';
-import { formatDate, formatDateTime, formatINR } from '../../utils/formatters';
+import { ProgressBar } from '../../components/ui/Skeleton';
+import { computePointsSummary, getTierProgress } from '../../utils/loyaltyRules';
+import { formatDate, formatDateTime, formatINR, formatNumberIN } from '../../utils/formatters';
 
 export const CustomerOverviewPage: React.FC = () => {
   const currentUser = useAppStore((s) => s.currentUser);
-  const { bookings, coupons, customers, vehicles, favoriteVehicleIds, toggleCompare, compareVehicleIds } =
-    useMockRepository();
+  const {
+    bookings,
+    coupons,
+    customers,
+    loyaltyTransactions,
+    vehicles,
+    favoriteVehicleIds,
+    toggleCompare,
+    compareVehicleIds,
+  } = useMockRepository();
 
   const todayKey = new Date().toISOString().slice(0, 10);
   const availableOffers = coupons
@@ -80,6 +92,8 @@ export const CustomerOverviewPage: React.FC = () => {
 
   const nextTrip = upcoming[0];
   const recommended = vehicles.filter((v) => v.status === 'AVAILABLE' && v.isRecommended).slice(0, 3);
+  const loyaltySummary = computePointsSummary(loyaltyTransactions, myCustomerId);
+  const loyaltyProgress = getTierProgress(loyaltySummary.earnedPoints);
 
   return (
     <div className="space-y-6">
@@ -225,6 +239,49 @@ export const CustomerOverviewPage: React.FC = () => {
                 </div>
               </div>
             ))}
+          </div>
+        </Card>
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <Award className="h-5 w-5 text-[#2563EB]" /> Loyalty & Rewards
+          </h2>
+          <Link to="/customer/loyalty" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            Open Rewards Dashboard →
+          </Link>
+        </div>
+        <Card className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+          <div className="md:col-span-4 flex items-center gap-3">
+            <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-[#2563EB]">
+              <Coins className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Available Points</p>
+              <p className="text-xl font-extrabold tabular-nums">
+                {formatNumberIN(loyaltySummary.availablePoints)} pts
+              </p>
+              <p className="text-[11px] font-semibold text-[#2563EB]">{loyaltySummary.currentTier} Tier</p>
+            </div>
+          </div>
+          <div className="md:col-span-5">
+            <ProgressBar
+              value={loyaltyProgress.progressPercent}
+              color="blue"
+              label={
+                loyaltyProgress.nextTier
+                  ? `${formatNumberIN(loyaltyProgress.pointsToNext)} pts to ${loyaltyProgress.nextTier}`
+                  : 'Platinum Top Tier Unlocked'
+              }
+            />
+          </div>
+          <div className="md:col-span-3 flex md:justify-end">
+            <Link to="/customer/loyalty">
+              <Button size="sm" variant="outline">
+                Redeem Rewards
+              </Button>
+            </Link>
           </div>
         </Card>
       </div>

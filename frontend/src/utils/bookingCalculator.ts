@@ -153,6 +153,9 @@ export interface PriceCalculationInput {
   couponDiscountPercent?: number;
   couponFlatDiscount?: number;
   couponMaxDiscount?: number;
+  rewardDiscountPercent?: number;
+  rewardFlatDiscount?: number;
+  rewardMaxDiscount?: number;
 }
 
 export interface PriceCalculationResult {
@@ -306,7 +309,17 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
   const couponPercentDiscount = Math.min(rawPercentDiscount, maxCouponCap);
   const couponFlat = Math.min(Math.max(0, input.couponFlatDiscount ?? 0), maxCouponCap);
 
-  const rawDiscount = vehicleDiscount + couponPercentDiscount + couponFlat;
+  const rewardPercent = Math.max(0, Math.min(100, input.rewardDiscountPercent || 0));
+  const rawRewardPct = rewardPercent ? clampNonNegative((subtotal * rewardPercent) / 100) : 0;
+  const maxRewardCap =
+    typeof input.rewardMaxDiscount === 'number' && input.rewardMaxDiscount > 0
+      ? input.rewardMaxDiscount
+      : Infinity;
+  const rewardPercentDiscount = Math.min(rawRewardPct, maxRewardCap);
+  const rewardFlat = Math.min(Math.max(0, input.rewardFlatDiscount ?? 0), maxRewardCap);
+
+  const rawDiscount =
+    vehicleDiscount + couponPercentDiscount + couponFlat + rewardPercentDiscount + rewardFlat;
   const discountAmount = clampNonNegative(Math.min(subtotal * 0.5, rawDiscount));
   const taxableAmount = clampNonNegative(subtotal - discountAmount);
   const taxAmount = clampNonNegative(taxableAmount * GST_TAX_RATE);
