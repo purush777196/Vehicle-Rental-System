@@ -26,6 +26,16 @@ export const MaintenanceOverviewPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | MaintenanceStatus>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | MaintenancePriority>('ALL');
   const [dismissedNotificationIds, setDismissedNotificationIds] = useState<string[]>([]);
+  const defaultSections = {
+    summaryStats: true,
+    breakdowns: true,
+    requestsAndSchedule: true,
+    analyticsAndWorkload: true,
+    activityAndNotifications: true,
+  };
+  const [visibleSections, setVisibleSections] = useState(defaultSections);
+  const [draftSections, setDraftSections] = useState(defaultSections);
+  const [showCustomize, setShowCustomize] = useState(false);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredMaintenance = maintenance.filter((m) => {
@@ -263,10 +273,79 @@ export const MaintenanceOverviewPage: React.FC = () => {
             <Button type="button" size="md" variant="outline" onClick={handleExportCsv}>
               Export CSV
             </Button>
+            <Button
+              type="button"
+              size="md"
+              variant="outline"
+              onClick={() => {
+                setDraftSections(visibleSections);
+                setShowCustomize((prev) => !prev);
+              }}
+            >
+              Customize Dashboard
+            </Button>
           </div>
         </div>
       </Card>
 
+      {showCustomize && (
+        <Card className="p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold">Customize Dashboard Sections</h2>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setDraftSections(defaultSections);
+                  setVisibleSections(defaultSections);
+                  setShowCustomize(false);
+                }}
+              >
+                Reset
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  if (Object.values(draftSections).every((v) => !v)) {
+                    toast.error('At least one dashboard section must remain visible.');
+                    return;
+                  }
+                  setVisibleSections(draftSections);
+                  setShowCustomize(false);
+                }}
+              >
+                Apply
+              </Button>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+            {(
+              [
+                ['summaryStats', 'Summary Metrics'],
+                ['breakdowns', 'Priority Breakdowns & Service Reminders'],
+                ['requestsAndSchedule', 'Requests & Upcoming Schedule'],
+                ['analyticsAndWorkload', 'Analytics & Technician Workload'],
+                ['activityAndNotifications', 'Activity & Notifications'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={draftSections[key]}
+                  onChange={(e) => setDraftSections((prev) => ({ ...prev, [key]: e.target.checked }))}
+                  className="accent-[#2563EB]"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {visibleSections.summaryStats && (
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <StatCard title="Under Maintenance" value={inMaint} accentColor="amber" icon={<Wrench className="h-5 w-5" />} />
         <StatCard title="Upcoming Services" value={upcoming} accentColor="blue" icon={<CalendarRange className="h-5 w-5" />} />
@@ -274,6 +353,7 @@ export const MaintenanceOverviewPage: React.FC = () => {
         <StatCard title="Completed Repairs" value={completed} accentColor="green" icon={<CheckCircle2 className="h-5 w-5" />} />
         <StatCard title="Maintenance Spend" value={formatINR(totalCost, true)} accentColor="slate" icon={<Activity className="h-5 w-5" />} />
       </div>
+      )}
 
       <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
