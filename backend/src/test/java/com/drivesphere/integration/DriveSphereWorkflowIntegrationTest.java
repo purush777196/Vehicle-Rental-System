@@ -1,0 +1,414 @@
+package com.drivesphere.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties = "app.seed.enabled=true")
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class DriveSphereWorkflowIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private String login(String email, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", email,
+                                "password", password
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode root = objectMapper.readTree(result.getResponse().getContentAsString());
+        return root.get("accessToken").asText();
+    }
+
+    @Test
+    void rbacAndOwnershipChecksAreEnforced() throws Exception {
+        String customerToken = login("aarav.sharma@example.in", "DriveSphere@123");
+        String otherCustomerToken = login("priya.nair@example.in", "DriveSphere@123");
+        String ownerToken = login("rajesh.kapoor@example.in", "DriveSphere@123");
+
+        mockMvc.perform(get("/api/admin/audit-logs")
+                        .header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/operations/pickups")
+                        .header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/owners/own-02/profile")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isForbidden());
+
+        // Create a fresh booking as Aarav and verify Priya cannot pay or cancel it
+        String pickup = Instant.now().plus(25, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        String ret = Instant.now().plus(27, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+
+        MvcResult createRes = mockMvc.perform(post("/api/bookings")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "vehicleId", "veh-002",
+                                "pickupDate", pickup,
+                                "returnDate", ret,
+                                "durationType", "DAILY",
+                                "insurancePlan", "STANDARD"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String bookingId = objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(post("/api/bookings/" + bookingId + "/cancel")
+                        .header("Authorization", "Bearer " + otherCustomerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "Unauthorized attempt"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + otherCustomerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bookingId", bookingId,
+                                "type", "RENTAL_PAYMENT",
+                                "method", "UPI"
+                        ))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void fullEndToEndRentalLifecycleAndLoyaltyAndReviews() throws Exception {
+        String customerToken = login("aarav.sharma@example.in", "DriveSphere@123");
+        String ownerToken = login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String opsToken = login("rohan.verma@drivesphere.in", "DriveSphere@123");
+        String finToken = login("ananya.bose@drivesphere.in", "DriveSphere@123");
+        String adminToken = login("aditya.menon@drivesphere.in", "DriveSphere@123");
+
+        // 1. Register new owner vehicle & verify admin approval exposes it in catalog
+        MvcResult createVeh = mockMvc.perform(post("/api/vehicles")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("name", "Kia Seltos GT Line"),
+                                Map.entry("brand", "Kia"),
+                                Map.entry("model", "Seltos"),
+                                Map.entry("year", 2026),
+                                Map.entry("category", "SUV"),
+                                Map.entry("fuelType", "PETROL"),
+                                Map.entry("transmission", "AUTOMATIC"),
+                                Map.entry("seatingCapacity", 5),
+                                Map.entry("registrationNumber", "KA-05-DS-7788"),
+                                Map.entry("branchId", "br-blr"),
+                                Map.entry("city", "Bengaluru"),
+                                Map.entry("locationName", "Indiranagar Hub, Bengaluru"),
+                                Map.entry("pricing", Map.of(
+                                        "hourlyRate", 400,
+                                        "dailyRate", 3400,
+                                        "weeklyRate", 20000,
+                                        "monthlyRate", 72000,
+                                        "securityDeposit", 5000
+                                ))
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String vehicleId = objectMapper.readTree(createVeh.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(patch("/api/admin/vehicles/" + vehicleId + "/approval")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("approvalStatus", "APPROVED"))))
+                .andExpect(status().isOk());
+
+        // 2. Pricing quote & Booking creation + Concurrent Overlap Check
+        String pickup = Instant.now().plus(40, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        String ret = Instant.now().plus(43, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+
+        mockMvc.perform(post("/api/pricing/calculate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "vehicleId", vehicleId,
+                                "pickupDate", pickup,
+                                "returnDate", ret,
+                                "durationType", "DAILY",
+                                "insurancePlan", "BASIC"
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult createdBookingRes = mockMvc.perform(post("/api/bookings")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "vehicleId", vehicleId,
+                                "pickupDate", pickup,
+                                "returnDate", ret,
+                                "durationType", "DAILY",
+                                "insurancePlan", "BASIC"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode createdBooking = objectMapper.readTree(createdBookingRes.getResponse().getContentAsString());
+        String bookingId = createdBooking.get("id").asText();
+        String otpCode = createdBooking.get("otpCode").asText();
+        assertEquals("PENDING", createdBooking.get("status").asText());
+
+        // Overlapping booking on the same vehicle must fail with 409 CONFLICT
+        mockMvc.perform(post("/api/bookings")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "vehicleId", vehicleId,
+                                "pickupDate", pickup,
+                                "returnDate", ret,
+                                "durationType", "DAILY"
+                        ))))
+                .andExpect(status().isConflict());
+
+        // 3. Owner approves booking -> CONFIRMED
+        mockMvc.perform(post("/api/bookings/" + bookingId + "/approve")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk());
+
+        // 4. Customer completes sandbox payment with idempotency
+        String idemKey = "e2e-pay-" + bookingId;
+        MvcResult pay1 = mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bookingId", bookingId,
+                                "type", "RENTAL_PAYMENT",
+                                "method", "UPI",
+                                "idempotencyKey", idemKey
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String payId1 = objectMapper.readTree(pay1.getResponse().getContentAsString()).get("id").asText();
+
+        // Same idempotency key returns identical payment without creating duplicate
+        MvcResult pay2 = mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bookingId", bookingId,
+                                "type", "RENTAL_PAYMENT",
+                                "method", "UPI",
+                                "idempotencyKey", idemKey
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(payId1, objectMapper.readTree(pay2.getResponse().getContentAsString()).get("id").asText());
+
+        // Different key while already PAID is rejected (409)
+        mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bookingId", bookingId,
+                                "type", "RENTAL_PAYMENT",
+                                "method", "UPI",
+                                "idempotencyKey", "new-key-" + bookingId
+                        ))))
+                .andExpect(status().isConflict());
+
+        // 5. Pickup handover -> ACTIVE
+        mockMvc.perform(post("/api/bookings/" + bookingId + "/pickup")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "otpCode", otpCode,
+                                "odometerKm", 1250,
+                                "fuelLevelPercent", 95,
+                                "checklistPassed", true
+                        ))))
+                .andExpect(status().isOk());
+
+        // 6. Extension request & approval while ACTIVE
+        String extendedRet = Instant.now().plus(44, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        mockMvc.perform(post("/api/bookings/" + bookingId + "/extend")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "newReturnDate", extendedRet,
+                                "reason", "Extended trip by 1 day"
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/bookings/" + bookingId + "/extend")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("approved", true))))
+                .andExpect(status().isOk());
+
+        // 7. Return -> RETURN_PENDING
+        mockMvc.perform(post("/api/bookings/" + bookingId + "/return")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "odometerKm", 1620,
+                                "fuelLevelPercent", 90,
+                                "checklistPassed", true,
+                                "clearanceComplete", true
+                        ))))
+                .andExpect(status().isOk());
+
+        // 8. Final settlement -> COMPLETED + loyalty points awarded
+        MvcResult settledRes = mockMvc.perform(post("/api/settlements/" + bookingId + "/settle")
+                        .header("Authorization", "Bearer " + finToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("COMPLETED", objectMapper.readTree(settledRes.getResponse().getContentAsString()).get("status").asText());
+
+        // 9. Customer submits review once; duplicate review fails with 409 CONFLICT
+        mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bookingId", bookingId,
+                                "rating", 5,
+                                "title", "Smooth highway cruise",
+                                "comment", "Clean car and fast pickup handover."
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bookingId", bookingId,
+                                "rating", 5,
+                                "title", "Duplicate",
+                                "comment", "Should fail"
+                        ))))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void rescheduleCancelMaintenanceBlockingAndSupportNoteIsolation() throws Exception {
+        String customerToken = login("aarav.sharma@example.in", "DriveSphere@123");
+        String bookingMgrToken = login("priya.deshmukh@drivesphere.in", "DriveSphere@123");
+        String maintToken = login("suresh.iyer@drivesphere.in", "DriveSphere@123");
+        String supportToken = login("meera.joshi@drivesphere.in", "DriveSphere@123");
+
+        // Create booking on veh-003, reschedule it, then cancel it
+        String p1 = Instant.now().plus(60, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        String r1 = Instant.now().plus(62, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        MvcResult bRes = mockMvc.perform(post("/api/bookings")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "vehicleId", "veh-003",
+                                "pickupDate", p1,
+                                "returnDate", r1,
+                                "durationType", "DAILY"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String bookingId = objectMapper.readTree(bRes.getResponse().getContentAsString()).get("id").asText();
+
+        String p2 = Instant.now().plus(65, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        String r2 = Instant.now().plus(67, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        mockMvc.perform(post("/api/bookings/" + bookingId + "/reschedule")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "newPickupDate", p2,
+                                "newReturnDate", r2,
+                                "reason", "Travel dates shifted"
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/bookings/" + bookingId + "/reschedule")
+                        .header("Authorization", "Bearer " + bookingMgrToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("approved", true))))
+                .andExpect(status().isOk());
+
+        MvcResult cancelRes = mockMvc.perform(post("/api/bookings/" + bookingId + "/cancel")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "Change of plan"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("CANCELLED", objectMapper.readTree(cancelRes.getResponse().getContentAsString()).get("status").asText());
+
+        // Maintenance blocks veh-004 from new bookings
+        mockMvc.perform(post("/api/maintenance")
+                        .header("Authorization", "Bearer " + maintToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "vehicleId", "veh-004",
+                                "type", "BREAKDOWN",
+                                "priority", "CRITICAL",
+                                "status", "IN_PROGRESS",
+                                "description", "Brake pad replacement"
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/bookings")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "vehicleId", "veh-004",
+                                "pickupDate", p2,
+                                "returnDate", r2,
+                                "durationType", "DAILY"
+                        ))))
+                .andExpect(status().isConflict());
+
+        // Support ticket internal note isolation
+        MvcResult tRes = mockMvc.perform(post("/api/support/tickets")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "subject", "Billing breakdown question",
+                                "description", "Please clarify FASTag deposit adjustment.",
+                                "category", "PAYMENT",
+                                "priority", "MEDIUM"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String ticketId = objectMapper.readTree(tRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(post("/api/support/tickets/" + ticketId + "/messages")
+                        .header("Authorization", "Bearer " + supportToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "message", "Internal audit note: verify toll gateway log",
+                                "isInternal", true
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult custView = mockMvc.perform(get("/api/support/tickets/" + ticketId)
+                        .header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertFalse(custView.getResponse().getContentAsString().contains("Internal audit note"));
+
+        MvcResult agentView = mockMvc.perform(get("/api/support/tickets/" + ticketId)
+                        .header("Authorization", "Bearer " + supportToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(agentView.getResponse().getContentAsString().contains("Internal audit note"));
+    }
+}

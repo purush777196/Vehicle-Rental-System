@@ -9,6 +9,7 @@ import type {
   VehicleOwner,
 } from '../types/domain';
 import { apiClient } from './apiClient';
+import { syncDashboardFromBackend, syncPublicCatalogFromBackend } from './backendSync';
 
 export const DEFAULT_ONBOARDING_DOCUMENTS = [
   { id: 'pan', label: 'PAN Card (Owner / Entity)', required: true, checked: false },
@@ -44,6 +45,7 @@ export const ownerService = {
   async updateOwnerProfile(ownerId: string, payload: OwnerProfileUpdatePayload): Promise<VehicleOwner> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.put<VehicleOwner>(`/owners/${ownerId}/profile`, payload);
+      await syncDashboardFromBackend();
       return data;
     }
     const repo = useMockRepository.getState();
@@ -108,6 +110,7 @@ export const ownerService = {
     };
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.post<OwnerOnboardingDraft>(`/owners/${ownerId}/onboarding/submit`, submittedDraft);
+      await syncDashboardFromBackend();
       return data;
     }
     useMockRepository.getState().updateOwner(ownerId, {
@@ -160,6 +163,7 @@ export const ownerService = {
       const { data } = await apiClient.post<OwnerDocumentRecord>(url, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
+      await syncDashboardFromBackend();
       return data;
     }
 
@@ -191,6 +195,7 @@ export const ownerService = {
   async removeOwnerDocument(ownerId: string, docId: string): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.delete(`/owners/${ownerId}/documents/${docId}`);
+      await syncDashboardFromBackend();
       return;
     }
     const repo = useMockRepository.getState();
@@ -238,6 +243,8 @@ export const ownerService = {
   async addOwnerVehicle(vehicle: Vehicle): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.post('/vehicles', vehicle);
+      await syncPublicCatalogFromBackend();
+      await syncDashboardFromBackend();
       return;
     }
     useMockRepository.getState().addVehicle(vehicle);
@@ -250,6 +257,8 @@ export const ownerService = {
   ): Promise<Vehicle> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.put<Vehicle>(`/owners/${ownerId}/vehicles/${vehicleId}`, patch);
+      await syncPublicCatalogFromBackend();
+      await syncDashboardFromBackend();
       return data;
     }
     const repo = useMockRepository.getState();
@@ -279,6 +288,8 @@ export const ownerService = {
         `/owners/${ownerId}/vehicles/${vehicleId}/archive`,
         { archived }
       );
+      await syncPublicCatalogFromBackend();
+      await syncDashboardFromBackend();
       return data;
     }
     const repo = useMockRepository.getState();

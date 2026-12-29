@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CalendarDays, CheckCircle2, Clock, Download, PlusCircle, XCircle } from 'lucide-react';
 import { useMockRepository, VALID_BOOKING_TRANSITIONS } from '../../mocks/mockRepository';
+import { bookingService } from '../../services/bookingService';
 import { useAppStore } from '../../store/appStore';
 import type { Booking, BookingStatus } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -107,7 +108,7 @@ export const BookingManagerOverviewPage: React.FC = () => {
 
 export const BookingReservationsPage: React.FC = () => {
   const currentUser = useAppStore((s) => s.currentUser);
-  const { bookings, transitionBookingStatus, resolveExtensionRequest, resolveRescheduleRequest } = useMockRepository();
+  const { bookings } = useMockRepository();
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [drawerBooking, setDrawerBooking] = useState<Booking | null>(null);
 
@@ -132,10 +133,18 @@ export const BookingReservationsPage: React.FC = () => {
                 key={next}
                 size="sm"
                 variant={next === 'CANCELLED' || next === 'REJECTED' || next === 'NO_SHOW' ? 'danger' : 'outline'}
-                onClick={() => {
-                  const res = transitionBookingStatus(b.id, next, currentUser?.name || 'Booking Manager', `Manager updated to ${next}`);
-                  if (res.ok) toast.success(`${b.referenceCode} → ${next}`);
-                  else toast.error(res.error);
+                onClick={async () => {
+                  try {
+                    await bookingService.transitionStatus(
+                      b.id,
+                      next,
+                      currentUser?.name || 'Booking Manager',
+                      `Manager updated to ${next}`
+                    );
+                    toast.success(`${b.referenceCode} → ${next}`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Transition failed');
+                  }
                 }}
               >
                 {next.replace(/_/g, ' ')}
@@ -199,13 +208,17 @@ export const BookingReservationsPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="success"
-                    onClick={() => {
-                      const res = resolveExtensionRequest(drawerBooking.id, true, currentUser?.name || 'Booking Manager');
-                      if (res.ok) {
+                    onClick={async () => {
+                      try {
+                        await bookingService.resolveExtension(
+                          drawerBooking.id,
+                          true,
+                          currentUser?.name || 'Booking Manager'
+                        );
                         toast.success('Extension approved');
                         setDrawerBooking(null);
-                      } else {
-                        toast.error(res.error);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to approve extension');
                       }
                     }}
                   >
@@ -214,10 +227,18 @@ export const BookingReservationsPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="danger"
-                    onClick={() => {
-                      resolveExtensionRequest(drawerBooking.id, false, currentUser?.name || 'Booking Manager');
-                      toast.info('Extension rejected');
-                      setDrawerBooking(null);
+                    onClick={async () => {
+                      try {
+                        await bookingService.resolveExtension(
+                          drawerBooking.id,
+                          false,
+                          currentUser?.name || 'Booking Manager'
+                        );
+                        toast.info('Extension rejected');
+                        setDrawerBooking(null);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to reject extension');
+                      }
                     }}
                   >
                     Decline
@@ -237,13 +258,17 @@ export const BookingReservationsPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="success"
-                    onClick={() => {
-                      const res = resolveRescheduleRequest(drawerBooking.id, true, currentUser?.name || 'Booking Manager');
-                      if (res.ok) {
+                    onClick={async () => {
+                      try {
+                        await bookingService.resolveReschedule(
+                          drawerBooking.id,
+                          true,
+                          currentUser?.name || 'Booking Manager'
+                        );
                         toast.success('Reschedule approved and dates updated');
                         setDrawerBooking(null);
-                      } else {
-                        toast.error(res.error);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to approve reschedule');
                       }
                     }}
                   >
@@ -252,10 +277,18 @@ export const BookingReservationsPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="danger"
-                    onClick={() => {
-                      resolveRescheduleRequest(drawerBooking.id, false, currentUser?.name || 'Booking Manager');
-                      toast.info('Reschedule rejected; original dates preserved');
-                      setDrawerBooking(null);
+                    onClick={async () => {
+                      try {
+                        await bookingService.resolveReschedule(
+                          drawerBooking.id,
+                          false,
+                          currentUser?.name || 'Booking Manager'
+                        );
+                        toast.info('Reschedule rejected; original dates preserved');
+                        setDrawerBooking(null);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to reject reschedule');
+                      }
                     }}
                   >
                     Reject Reschedule
@@ -272,7 +305,7 @@ export const BookingReservationsPage: React.FC = () => {
 };
 
 export const BookingScheduleWaitlistPage: React.FC = () => {
-  const { bookings, resolveRescheduleRequest, resolveExtensionRequest } = useMockRepository();
+  const { bookings } = useMockRepository();
   const waitlisted = bookings.filter((b) => b.waitlisted);
   const extensions = bookings.filter((b) => b.extensionStatus === 'PENDING');
   const reschedules = bookings.filter((b) => b.rescheduleRequest?.status === 'PENDING');
@@ -303,10 +336,13 @@ export const BookingScheduleWaitlistPage: React.FC = () => {
                 <Button
                   size="sm"
                   variant="success"
-                  onClick={() => {
-                    const res = resolveRescheduleRequest(r.id, true, 'Booking Manager');
-                    if (res.ok) toast.success(`Reschedule approved for ${r.referenceCode}`);
-                    else toast.error(res.error);
+                  onClick={async () => {
+                    try {
+                      await bookingService.resolveReschedule(r.id, true, 'Booking Manager');
+                      toast.success(`Reschedule approved for ${r.referenceCode}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to approve reschedule');
+                    }
                   }}
                 >
                   Approve
@@ -314,9 +350,13 @@ export const BookingScheduleWaitlistPage: React.FC = () => {
                 <Button
                   size="sm"
                   variant="danger"
-                  onClick={() => {
-                    resolveRescheduleRequest(r.id, false, 'Booking Manager');
-                    toast.info(`Reschedule rejected for ${r.referenceCode}`);
+                  onClick={async () => {
+                    try {
+                      await bookingService.resolveReschedule(r.id, false, 'Booking Manager');
+                      toast.info(`Reschedule rejected for ${r.referenceCode}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to reject reschedule');
+                    }
                   }}
                 >
                   Reject
@@ -338,10 +378,13 @@ export const BookingScheduleWaitlistPage: React.FC = () => {
                 <Button
                   size="sm"
                   variant="success"
-                  onClick={() => {
-                    const res = resolveExtensionRequest(e.id, true, 'Booking Manager');
-                    if (res.ok) toast.success(`Extension approved for ${e.referenceCode}`);
-                    else toast.error(res.error);
+                  onClick={async () => {
+                    try {
+                      await bookingService.resolveExtension(e.id, true, 'Booking Manager');
+                      toast.success(`Extension approved for ${e.referenceCode}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to approve extension');
+                    }
                   }}
                 >
                   Approve
@@ -349,9 +392,13 @@ export const BookingScheduleWaitlistPage: React.FC = () => {
                 <Button
                   size="sm"
                   variant="danger"
-                  onClick={() => {
-                    resolveExtensionRequest(e.id, false, 'Booking Manager');
-                    toast.info(`Extension rejected for ${e.referenceCode}`);
+                  onClick={async () => {
+                    try {
+                      await bookingService.resolveExtension(e.id, false, 'Booking Manager');
+                      toast.info(`Extension rejected for ${e.referenceCode}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to reject extension');
+                    }
                   }}
                 >
                   Reject
@@ -375,7 +422,7 @@ export const BookingScheduleWaitlistPage: React.FC = () => {
 };
 
 export const BookingManualCreatePage: React.FC = () => {
-  const { vehicles, customers, checkVehicleAvailability, createBooking } = useMockRepository();
+  const { vehicles, customers, checkVehicleAvailability } = useMockRepository();
   const [vehId, setVehId] = useState(vehicles[0]?.id || '');
   const [custId, setCustId] = useState(customers[0]?.id || '');
   const [pickup, setPickup] = useState('2026-12-23T10:00');
@@ -425,45 +472,49 @@ export const BookingManualCreatePage: React.FC = () => {
         <Button
           leftIcon={<PlusCircle className="h-4 w-4" />}
           disabled={!avail.available || !quote.validDates}
-          onClick={() => {
+          onClick={async () => {
             const ref = `DS-2026-${Math.floor(3000 + Math.random() * 6999)}`;
-            const res = createBooking({
-              id: `bkg-${Date.now()}`,
-              referenceCode: ref,
-              vehicleId: vehicle.id,
-              vehicleName: vehicle.name,
-              vehicleCategory: vehicle.category,
-              vehicleRegistration: vehicle.registrationNumber,
-              customerId: customer.id,
-              customerName: customer.name,
-              customerPhone: customer.phone,
-              ownerId: vehicle.ownerId,
-              branchId: vehicle.branchId,
-              pickupLocation: vehicle.locationName,
-              returnLocation: vehicle.locationName,
-              pickupDate: new Date(pickup).toISOString(),
-              returnDate: new Date(ret).toISOString(),
-              durationType: 'DAILY',
-              durationUnits: quote.durationUnits,
-              status: 'CONFIRMED',
-              paymentStatus: 'PENDING',
-              addons: [],
-              insurancePlan: 'BASIC',
-              baseAmount: quote.baseAmount,
-              addonsAmount: 0,
-              insuranceAmount: 0,
-              discountAmount: 0,
-              taxAmount: quote.taxAmount,
-              securityDeposit: quote.securityDeposit,
-              lateFeeAmount: 0,
-              damageChargeAmount: 0,
-              totalAmount: quote.totalPayable,
-              createdAt: new Date().toISOString(),
-              otpCode: '5190',
-              timeline: [{ status: 'CONFIRMED', timestamp: new Date().toISOString(), actor: 'Booking Manager', note: 'Created manually at desk' }],
-            });
-            if (res.ok) toast.success(`Manual booking ${ref} created & confirmed`);
-            else toast.error(res.error);
+            try {
+              const res = await bookingService.createManualBooking({
+                id: `bkg-${Date.now()}`,
+                referenceCode: ref,
+                vehicleId: vehicle.id,
+                vehicleName: vehicle.name,
+                vehicleCategory: vehicle.category,
+                vehicleRegistration: vehicle.registrationNumber,
+                customerId: customer.id,
+                customerName: customer.name,
+                customerPhone: customer.phone,
+                ownerId: vehicle.ownerId,
+                branchId: vehicle.branchId,
+                pickupLocation: vehicle.locationName,
+                returnLocation: vehicle.locationName,
+                pickupDate: new Date(pickup).toISOString(),
+                returnDate: new Date(ret).toISOString(),
+                durationType: 'DAILY',
+                durationUnits: quote.durationUnits,
+                status: 'CONFIRMED',
+                paymentStatus: 'PENDING',
+                addons: [],
+                insurancePlan: 'BASIC',
+                baseAmount: quote.baseAmount,
+                addonsAmount: 0,
+                insuranceAmount: 0,
+                discountAmount: 0,
+                taxAmount: quote.taxAmount,
+                securityDeposit: quote.securityDeposit,
+                lateFeeAmount: 0,
+                damageChargeAmount: 0,
+                totalAmount: quote.totalPayable,
+                createdAt: new Date().toISOString(),
+                otpCode: '5190',
+                timeline: [{ status: 'CONFIRMED', timestamp: new Date().toISOString(), actor: 'Booking Manager', note: 'Created manually at desk' }],
+              });
+              if (res.ok) toast.success(`Manual booking ${ref} created & confirmed`);
+              else toast.error(res.error);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Unable to create booking');
+            }
           }}
         >
           Create Confirmed Booking

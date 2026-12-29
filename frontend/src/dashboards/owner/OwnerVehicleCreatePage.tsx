@@ -110,7 +110,7 @@ export const OwnerVehicleCreatePage: React.FC = () => {
       rating: 0,
       reviewCount: 0,
       totalTrips: 0,
-      images: getVehicleGalleryImages(values.brand, values.model, values.category),
+      images: getVehicleGalleryImages(values.category, vehicleName),
       features: [],
       pricing: {
         hourlyRate: Math.round(values.dailyRate / 8),
@@ -131,6 +131,7 @@ export const OwnerVehicleCreatePage: React.FC = () => {
       nextServiceDueKm: 10000,
       blockedDates: [],
       archived: false,
+      healthScore: 95,
       description: values.description,
     };
 

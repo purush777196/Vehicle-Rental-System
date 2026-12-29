@@ -7,6 +7,7 @@ import type {
   TicketStatus,
 } from '../types/domain';
 import { apiClient } from './apiClient';
+import { syncDashboardFromBackend } from './backendSync';
 
 function resolveActiveCustomer() {
   const currentUser = useAppStore.getState().currentUser;
@@ -53,6 +54,7 @@ export const supportService = {
   ): Promise<SupportTicket> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.post<SupportTicket>('/support/tickets', payload);
+      await syncDashboardFromBackend();
       return data;
     }
     const active = resolveActiveCustomer();
@@ -77,6 +79,7 @@ export const supportService = {
         `/support/tickets/${ticketId}/messages`,
         { message }
       );
+      await syncDashboardFromBackend();
       return data;
     }
     const active = resolveActiveCustomer();
@@ -98,6 +101,7 @@ export const supportService = {
   ): Promise<SupportTicket> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.patch<SupportTicket>(`/support/tickets/${ticketId}/close`);
+      await syncDashboardFromBackend();
       return data;
     }
     const active = resolveActiveCustomer();
@@ -115,14 +119,37 @@ export const supportService = {
   async createTicket(ticket: SupportTicket): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.post('/support/tickets', ticket);
+      await syncDashboardFromBackend();
       return;
     }
     useMockRepository.getState().addTicket(ticket);
   },
 
+  async addTicketMessage(ticketId: string, message: string, isInternal = false): Promise<SupportTicket> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<SupportTicket>(`/support/tickets/${ticketId}/messages`, {
+        message,
+        isInternal,
+      });
+      await syncDashboardFromBackend();
+      return data;
+    }
+    const sender = useAppStore.getState().currentUser?.name || 'Support Agent';
+    useMockRepository.getState().addTicketMessage(
+      ticketId,
+      sender,
+      isInternal ? 'INTERNAL_NOTE' : 'SUPPORT',
+      message
+    );
+    const found = useMockRepository.getState().tickets.find((t) => t.id === ticketId);
+    if (!found) throw new Error('Ticket not found');
+    return found;
+  },
+
   async updateStatus(ticketId: string, status: TicketStatus): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.patch(`/support/tickets/${ticketId}`, { status });
+      await syncDashboardFromBackend();
       return;
     }
     useMockRepository.getState().updateTicketStatus(ticketId, status);

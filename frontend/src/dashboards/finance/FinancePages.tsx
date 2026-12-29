@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { paymentService } from '../../services/paymentService';
 import type { Booking, PaymentTransaction } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
@@ -132,7 +133,7 @@ export const FinanceTransactionsPage: React.FC = () => {
 };
 
 export const FinanceRefundsDepositsPage: React.FC = () => {
-  const { payments, updatePaymentStatus } = useMockRepository();
+  const { payments } = useMockRepository();
   const refunds = payments.filter((p) => p.type === 'REFUND' || p.type === 'SECURITY_DEPOSIT');
 
   return (
@@ -153,9 +154,13 @@ export const FinanceRefundsDepositsPage: React.FC = () => {
                   size="sm"
                   variant="success"
                   leftIcon={<CheckCircle className="h-3.5 w-3.5" />}
-                  onClick={() => {
-                    updatePaymentStatus(r.id, 'SUCCESS');
-                    toast.success(`Simulated ${r.type.toLowerCase()} cleared for ${r.bookingRef}`);
+                  onClick={async () => {
+                    try {
+                      await paymentService.updatePaymentStatus(r.id, 'SUCCESS');
+                      toast.success(`Simulated ${r.type.toLowerCase()} cleared for ${r.bookingRef}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to approve release');
+                    }
                   }}
                 >
                   Approve Release
@@ -170,7 +175,7 @@ export const FinanceRefundsDepositsPage: React.FC = () => {
 };
 
 export const FinancePayoutsPage: React.FC = () => {
-  const { owners, updateOwner, addPayment } = useMockRepository();
+  const { owners } = useMockRepository();
   return (
     <div className="space-y-6">
       <PageHeader title="Owner Commission & Payout Releases" subtitle="Settle pending owner earnings after platform commission." />
@@ -192,26 +197,13 @@ export const FinancePayoutsPage: React.FC = () => {
               size="sm"
               className="w-full"
               disabled={o.pendingPayout <= 0}
-              onClick={() => {
-                addPayment({
-                  id: `pay-${Date.now()}`,
-                  invoiceNumber: `PAYOUT-${Date.now().toString().slice(-5)}`,
-                  bookingId: 'bkg-001',
-                  bookingRef: 'BATCH-PAYOUT',
-                  customerId: o.id,
-                  customerName: o.businessName,
-                  ownerId: o.id,
-                  type: 'OWNER_PAYOUT',
-                  method: 'BANK_TRANSFER',
-                  amount: o.pendingPayout,
-                  taxAmount: 0,
-                  commissionAmount: 0,
-                  status: 'SUCCESS',
-                  createdAt: new Date().toISOString(),
-                  referenceId: `SIM-NEFT-${Date.now()}`,
-                });
-                updateOwner(o.id, { pendingPayout: 0 });
-                toast.success(`Simulated payout released to ${o.businessName}`);
+              onClick={async () => {
+                try {
+                  await paymentService.releaseOwnerPayout(o.id, o.businessName, o.pendingPayout);
+                  toast.success(`Simulated payout released to ${o.businessName}`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Unable to release payout');
+                }
               }}
             >
               Release Payout (Simulated)

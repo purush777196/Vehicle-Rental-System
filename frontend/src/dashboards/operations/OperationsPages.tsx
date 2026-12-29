@@ -8,6 +8,8 @@ import {
   Search,
 } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { inspectionService } from '../../services/inspectionService';
+import { paymentService } from '../../services/paymentService';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
 import { Card } from '../../components/ui/Card';
@@ -85,7 +87,7 @@ export const OperationsOverviewPage: React.FC = () => {
 };
 
 export const OperationsPickupsPage: React.FC = () => {
-  const { bookings, vehicles, transitionBookingStatus, addInspection } = useMockRepository();
+  const { bookings, vehicles } = useMockRepository();
   const eligible = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
 
   const [selectedId, setSelectedId] = useState(eligible[0]?.id || '');
@@ -114,7 +116,7 @@ export const OperationsPickupsPage: React.FC = () => {
   });
   const completedChecklistCount = Object.values(handoverChecklist).filter(Boolean).length;
 
-  const handleCompleteHandover = (e: React.FormEvent) => {
+  const handleCompleteHandover = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!booking) return;
     const otpTrimmed = otpInput.trim();
@@ -131,36 +133,36 @@ export const OperationsPickupsPage: React.FC = () => {
       return;
     }
 
-    addInspection({
-      id: `insp-${Date.now()}`,
-      bookingId: booking.id,
-      bookingRef: booking.referenceCode,
-      vehicleId: booking.vehicleId,
-      vehicleName: booking.vehicleName,
-      type: 'PRE_RENTAL',
-      inspectorName: 'Rohan Verma',
-      odometerKm: odometer,
-      fuelLevelPercent: fuel,
-      exteriorCondition: damageNote ? 'MINOR_SCRATCHES' : 'EXCELLENT',
-      interiorCondition: 'CLEAN',
-      tyresCondition: 'GOOD',
-      existingDamages: damageNote ? [damageNote] : [],
-      newDamagesReported: [],
-      estimatedDamageCharge: 0,
-      customerSignatureName: signature || booking.customerName,
-      checklistPassed: true,
-      photoLabels: ['Pre_Front.jpg', 'Pre_Odo.jpg'],
-      createdAt: new Date().toISOString(),
-      notes: 'Pre-rental handover checklist signed & agreement accepted.',
-    });
-
-    const res = transitionBookingStatus(booking.id, 'ACTIVE', 'Rohan Verma (Ops)', 'Pre-rental inspection passed & vehicle handed over');
-    if (res.ok) {
+    try {
+      await inspectionService.recordPickup(
+        booking.id,
+        {
+          bookingId: booking.id,
+          bookingRef: booking.referenceCode,
+          vehicleId: booking.vehicleId,
+          vehicleName: booking.vehicleName,
+          type: 'PRE_RENTAL',
+          inspectorName: 'Rohan Verma',
+          odometerKm: odometer,
+          fuelLevelPercent: fuel,
+          exteriorCondition: damageNote ? 'MINOR_SCRATCHES' : 'EXCELLENT',
+          interiorCondition: 'CLEAN',
+          tyresCondition: 'GOOD',
+          existingDamages: damageNote ? [damageNote] : [],
+          newDamagesReported: [],
+          estimatedDamageCharge: 0,
+          customerSignatureName: signature || booking.customerName,
+          checklistPassed: true,
+          photoLabels: ['Pre_Front.jpg', 'Pre_Odo.jpg'],
+          notes: 'Pre-rental handover checklist signed & agreement accepted.',
+        },
+        otpTrimmed
+      );
       toast.success(`${booking.referenceCode} is now ACTIVE!`);
       setOtpInput('');
       setDamageNote('');
-    } else {
-      toast.error(res.error);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to complete pickup handover');
     }
   };
 
@@ -414,7 +416,7 @@ export const OperationsPickupsPage: React.FC = () => {
 };
 
 export const OperationsReturnsPage: React.FC = () => {
-  const { bookings, vehicles, transitionBookingStatus, addInspection, addPayment } = useMockRepository();
+  const { bookings, vehicles } = useMockRepository();
   const activeRentals = bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'RETURN_PENDING');
 
   const [selectedId, setSelectedId] = useState(activeRentals[0]?.id || '');
@@ -442,61 +444,59 @@ export const OperationsReturnsPage: React.FC = () => {
     ? calculateLateFee(booking.returnDate, new Date(actualReturnIso).toISOString(), vehicle?.pricing.hourlyRate || 300)
     : 0;
 
-  const handleReturn = (e: React.FormEvent) => {
+  const handleReturn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!booking) return;
 
-    addInspection({
-      id: `insp-${Date.now()}`,
-      bookingId: booking.id,
-      bookingRef: booking.referenceCode,
-      vehicleId: booking.vehicleId,
-      vehicleName: booking.vehicleName,
-      type: 'POST_RENTAL',
-      inspectorName: 'Rohan Verma',
-      odometerKm: finalOdo,
-      fuelLevelPercent: finalFuel,
-      exteriorCondition: damageCharge > 0 ? 'DAMAGED' : 'EXCELLENT',
-      interiorCondition: 'CLEAN',
-      tyresCondition: 'GOOD',
-      existingDamages: [],
-      newDamagesReported: newDamage ? [newDamage] : [],
-      estimatedDamageCharge: damageCharge,
-      customerSignatureName: booking.customerName,
-      checklistPassed: true,
-      photoLabels: ['Post_Front.jpg', 'Post_Rear.jpg'],
-      createdAt: new Date().toISOString(),
-      notes: `Post-rental inspection completed. Late fee ₹${lateFee}, Damage ₹${damageCharge}.`,
-    });
-
-    if (lateFee > 0 || damageCharge > 0) {
-      addPayment({
-        id: `pay-${Date.now()}`,
-        invoiceNumber: `INV-ADD-${Math.floor(1000 + Math.random() * 8999)}`,
+    try {
+      await inspectionService.recordReturn(booking.id, {
         bookingId: booking.id,
         bookingRef: booking.referenceCode,
-        customerId: booking.customerId,
-        customerName: booking.customerName,
-        ownerId: booking.ownerId,
-        type: damageCharge > 0 ? 'DAMAGE_CHARGE' : 'LATE_FEE',
-        method: 'UPI',
-        amount: lateFee + damageCharge,
-        taxAmount: 0,
-        commissionAmount: 0,
-        status: 'SUCCESS',
-        createdAt: new Date().toISOString(),
-        referenceId: `SIM-RET-${Date.now()}`,
-        notes: 'Final return settlement recorded by Operations',
+        vehicleId: booking.vehicleId,
+        vehicleName: booking.vehicleName,
+        type: 'POST_RENTAL',
+        inspectorName: 'Rohan Verma',
+        odometerKm: finalOdo,
+        fuelLevelPercent: finalFuel,
+        exteriorCondition: damageCharge > 0 ? 'DAMAGED' : 'EXCELLENT',
+        interiorCondition: 'CLEAN',
+        tyresCondition: 'GOOD',
+        existingDamages: [],
+        newDamagesReported: newDamage ? [newDamage] : [],
+        estimatedDamageCharge: damageCharge,
+        customerSignatureName: booking.customerName,
+        checklistPassed: true,
+        photoLabels: ['Post_Front.jpg', 'Post_Rear.jpg'],
+        notes: `Post-rental inspection completed. Late fee ₹${lateFee}, Damage ₹${damageCharge}.`,
+        lateFee,
       });
-    }
 
-    const res = transitionBookingStatus(booking.id, 'COMPLETED', 'Rohan Verma (Ops)', 'Post-rental return inspection completed');
-    if (res.ok) {
+      if ((lateFee > 0 || damageCharge > 0) && (await Promise.resolve(true))) {
+        await paymentService.recordAdditionalReturnCharge({
+          id: `pay-${Date.now()}`,
+          invoiceNumber: `INV-ADD-${Math.floor(1000 + Math.random() * 8999)}`,
+          bookingId: booking.id,
+          bookingRef: booking.referenceCode,
+          customerId: booking.customerId,
+          customerName: booking.customerName,
+          ownerId: booking.ownerId,
+          type: damageCharge > 0 ? 'DAMAGE_CHARGE' : 'LATE_FEE',
+          method: 'UPI',
+          amount: lateFee + damageCharge,
+          taxAmount: 0,
+          commissionAmount: 0,
+          status: 'SUCCESS',
+          createdAt: new Date().toISOString(),
+          referenceId: `SIM-RET-${Date.now()}`,
+          notes: 'Final return settlement recorded by Operations',
+        });
+      }
+
       toast.success(`Return completed for ${booking.referenceCode}. Sent to Finance settlement.`);
       setNewDamage('');
       setDamageCharge(0);
-    } else {
-      toast.error(res.error);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to complete return');
     }
   };
 

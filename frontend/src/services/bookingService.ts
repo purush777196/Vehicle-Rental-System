@@ -7,6 +7,7 @@ import {
   type PriceCalculationResult,
 } from '../utils/bookingCalculator';
 import { apiClient } from './apiClient';
+import { syncDashboardFromBackend } from './backendSync';
 
 export function generateUniqueBookingReference(existingRefs: Set<string>): string {
   const year = new Date().getFullYear();
@@ -148,6 +149,7 @@ export const bookingService = {
   async createBooking(booking: Booking): Promise<CreateBookingResult> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.post<Booking>('/bookings', booking);
+      await syncDashboardFromBackend();
       return { ok: true, booking: data };
     }
 
@@ -169,9 +171,20 @@ export const bookingService = {
     return res.ok ? { ok: true, booking: normalizedBooking } : { ok: false, error: res.error };
   },
 
+  async createManualBooking(booking: Booking): Promise<CreateBookingResult> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<Booking>('/bookings', booking);
+      await syncDashboardFromBackend();
+      return { ok: true, booking: data };
+    }
+    const res = useMockRepository.getState().createBooking(booking);
+    return res.ok ? { ok: true, booking } : { ok: false, error: res.error };
+  },
+
   async transitionStatus(bookingId: string, nextStatus: BookingStatus, actor: string, note: string) {
     if (!ENV.USE_MOCK_API) {
       await apiClient.patch(`/bookings/${bookingId}/status`, { nextStatus, note });
+      await syncDashboardFromBackend();
       return { ok: true };
     }
     return useMockRepository.getState().transitionBookingStatus(bookingId, nextStatus, actor, note);
@@ -183,6 +196,7 @@ export const bookingService = {
         reason: payload.reason,
         remarks: payload.remarks,
       });
+      await syncDashboardFromBackend();
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().cancelBooking(payload);
@@ -195,6 +209,7 @@ export const bookingService = {
         newReturnDate: payload.newReturnDate,
         reason: payload.reason,
       });
+      await syncDashboardFromBackend();
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().requestBookingReschedule(payload);
@@ -211,6 +226,7 @@ export const bookingService = {
         approved,
         note,
       });
+      await syncDashboardFromBackend();
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().resolveRescheduleRequest(bookingId, approved, actor, note);
@@ -222,6 +238,7 @@ export const bookingService = {
         newReturnDate: payload.newReturnDate,
         reason: payload.reason,
       });
+      await syncDashboardFromBackend();
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().requestBookingExtension(payload);
@@ -238,6 +255,7 @@ export const bookingService = {
         approved,
         note,
       });
+      await syncDashboardFromBackend();
       return { ok: true, booking: data };
     }
     return useMockRepository.getState().resolveExtensionRequest(bookingId, approved, actor, note);

@@ -9,6 +9,7 @@ import type {
   VerificationStatus,
 } from '../types/domain';
 import { apiClient } from './apiClient';
+import { syncDashboardFromBackend } from './backendSync';
 
 export const ALLOWED_LICENCE_MIME_TYPES = ['image/jpeg', 'image/png', 'application/pdf'] as const;
 export const ALLOWED_LICENCE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.pdf'] as const;
@@ -88,6 +89,7 @@ export const userService = {
       if (currentUser) {
         loginUser({ ...currentUser, name: data.name });
       }
+      await syncDashboardFromBackend();
       return data;
     }
 
@@ -128,6 +130,7 @@ export const userService = {
       const { data } = await apiClient.post<CustomerProfile>('/customers/me/driving-licence', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
+      await syncDashboardFromBackend();
       return data;
     }
 
@@ -159,6 +162,7 @@ export const userService = {
   async updateCustomerProfile(id: string, patch: Partial<CustomerProfile>): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.patch(`/customers/${id}`, patch);
+      await syncDashboardFromBackend();
       return;
     }
     useMockRepository.getState().updateCustomer(id, patch);
@@ -166,7 +170,7 @@ export const userService = {
 
   async getStaff(): Promise<StaffMember[]> {
     if (!ENV.USE_MOCK_API) {
-      const { data } = await apiClient.get<StaffMember[]>('/users/staff');
+      const { data } = await apiClient.get<StaffMember[]>('/admin/staff');
       return data;
     }
     return useMockRepository.getState().staff;

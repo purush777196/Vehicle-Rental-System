@@ -13,6 +13,7 @@ import {
   type TierProgressInfo,
 } from '../utils/loyaltyRules';
 import { apiClient } from './apiClient';
+import { syncDashboardFromBackend } from './backendSync';
 
 export interface CustomerLoyaltyOverview {
   customerId: string;
@@ -72,6 +73,7 @@ export const loyaltyService = {
       const { data } = await apiClient.post<RedeemedRewardVoucher>(
         `/loyalty/rewards/${rewardId}/redeem`
       );
+      await syncDashboardFromBackend();
       return data;
     }
 
@@ -90,6 +92,7 @@ export const loyaltyService = {
       const { data } = await apiClient.post<{ pointsAwarded: number }>(
         `/loyalty/bookings/${bookingId}/award`
       );
+      await syncDashboardFromBackend();
       return data;
     }
     const res = useMockRepository.getState().awardBookingLoyaltyPoints(bookingId);

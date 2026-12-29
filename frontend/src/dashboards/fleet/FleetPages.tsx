@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { fleetService } from '../../services/fleetService';
 import type { Vehicle, VehicleStatus } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
@@ -116,7 +117,7 @@ export const FleetOverviewPage: React.FC = () => {
 };
 
 export const FleetInventoryPage: React.FC = () => {
-  const { vehicles, setVehicleStatus } = useMockRepository();
+  const { vehicles } = useMockRepository();
   const [catFilter, setCatFilter] = useState('ALL');
   const filtered = vehicles.filter((v) => (catFilter === 'ALL' ? true : v.category === catFilter));
 
@@ -141,9 +142,14 @@ export const FleetInventoryPage: React.FC = () => {
         <select
           aria-label={`Change status for ${v.name}`}
           value={v.status}
-          onChange={(e) => {
-            setVehicleStatus(v.id, e.target.value as VehicleStatus);
-            toast.success(`${v.name} marked ${e.target.value}`);
+          onChange={async (e) => {
+            const nextStatus = e.target.value as VehicleStatus;
+            try {
+              await fleetService.updateVehicleStatus(v.id, nextStatus);
+              toast.success(`${v.name} marked ${nextStatus}`);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Unable to update vehicle status');
+            }
           }}
           className="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
         >
@@ -188,7 +194,7 @@ export const FleetInventoryPage: React.FC = () => {
 };
 
 export const FleetBranchesTransfersPage: React.FC = () => {
-  const { branches, vehicles, transfers, addTransferRequest, updateTransferStatus } = useMockRepository();
+  const { branches, vehicles, transfers } = useMockRepository();
   const [vehId, setVehId] = useState(vehicles[0]?.id || '');
   const [toBranch, setToBranch] = useState(branches[1]?.name || '');
   const [reason, setReason] = useState('');
@@ -242,22 +248,26 @@ export const FleetBranchesTransfersPage: React.FC = () => {
             className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
           />
           <Button
-            onClick={() => {
+            onClick={async () => {
               const v = vehicles.find((x) => x.id === vehId);
               if (!v) return;
-              addTransferRequest({
-                id: `trf-${Date.now()}`,
-                vehicleId: v.id,
-                vehicleName: v.name,
-                fromBranch: v.locationName,
-                toBranch,
-                requestedBy: 'Vikram Nair',
-                status: 'PENDING',
-                requestedDate: new Date().toISOString().slice(0, 10),
-                reason: reason || 'Demand reallocation',
-              });
-              setReason('');
-              toast.success('Transfer request created');
+              try {
+                await fleetService.requestTransfer({
+                  id: `trf-${Date.now()}`,
+                  vehicleId: v.id,
+                  vehicleName: v.name,
+                  fromBranch: v.locationName,
+                  toBranch,
+                  requestedBy: 'Vikram Nair',
+                  status: 'PENDING',
+                  requestedDate: new Date().toISOString().slice(0, 10),
+                  reason: reason || 'Demand reallocation',
+                });
+                setReason('');
+                toast.success('Transfer request created');
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Unable to dispatch transfer request');
+              }
             }}
           >
             Dispatch Transfer Request
@@ -276,7 +286,18 @@ export const FleetBranchesTransfersPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <StatusBadge status={t.status} />
                 {t.status === 'PENDING' && (
-                  <Button size="sm" variant="outline" onClick={() => updateTransferStatus(t.id, 'COMPLETED')}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        await fleetService.completeTransfer(t.id);
+                        toast.success('Transfer completed');
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to complete transfer');
+                      }
+                    }}
+                  >
                     Mark Completed
                   </Button>
                 )}

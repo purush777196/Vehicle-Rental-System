@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, AlertTriangle, CalendarRange, CheckCircle2, PackageCheck, Plus, Wrench } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { maintenanceService } from '../../services/maintenanceService';
 import type { MaintenancePriority, MaintenanceRecord } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
@@ -69,7 +70,7 @@ export const MaintenanceOverviewPage: React.FC = () => {
 };
 
 export const MaintenanceJobsPage: React.FC = () => {
-  const { maintenance, vehicles, addMaintenance, updateMaintenance } = useMockRepository();
+  const { maintenance, vehicles } = useMockRepository();
   const [modalOpen, setModalOpen] = useState(false);
   const [vehId, setVehId] = useState(vehicles[0]?.id || '');
   const [type, setType] = useState<MaintenanceRecord['type']>('PREVENTIVE_SERVICE');
@@ -79,30 +80,34 @@ export const MaintenanceJobsPage: React.FC = () => {
   const [cost, setCost] = useState(4500);
   const [desc, setDesc] = useState('');
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const v = vehicles.find((x) => x.id === vehId) || vehicles[0];
-    addMaintenance({
-      id: `mnt-${Date.now()}`,
-      vehicleId: v.id,
-      vehicleName: v.name,
-      registrationNumber: v.registrationNumber,
-      branchId: v.branchId,
-      type,
-      priority,
-      status: priority === 'CRITICAL' ? 'EMERGENCY' : 'SCHEDULED',
-      technicianName: tech,
-      workshopName: workshop,
-      scheduledDate: new Date().toISOString().slice(0, 10),
-      estimatedCost: cost,
-      actualCost: 0,
-      odometerAtService: v.odometerKm,
-      partsUsed: [],
-      checklistItems: [{ label: 'Full Diagnostics', done: false }],
-      description: desc || `${type.replace(/_/g, ' ')} scheduled`,
-    });
-    setModalOpen(false);
-    toast.success('Maintenance job created');
+    try {
+      await maintenanceService.createRecord({
+        id: `mnt-${Date.now()}`,
+        vehicleId: v.id,
+        vehicleName: v.name,
+        registrationNumber: v.registrationNumber,
+        branchId: v.branchId,
+        type,
+        priority,
+        status: priority === 'CRITICAL' ? 'EMERGENCY' : 'SCHEDULED',
+        technicianName: tech,
+        workshopName: workshop,
+        scheduledDate: new Date().toISOString().slice(0, 10),
+        estimatedCost: cost,
+        actualCost: 0,
+        odometerAtService: v.odometerKm,
+        partsUsed: [],
+        checklistItems: [{ label: 'Full Diagnostics', done: false }],
+        description: desc || `${type.replace(/_/g, ' ')} scheduled`,
+      });
+      setModalOpen(false);
+      toast.success('Maintenance job created');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to create maintenance job');
+    }
   };
 
   const columns: ColumnDef<MaintenanceRecord>[] = [
@@ -127,12 +132,38 @@ export const MaintenanceJobsPage: React.FC = () => {
       render: (m) => (
         <div className="flex gap-1.5">
           {m.status !== 'IN_PROGRESS' && m.status !== 'COMPLETED' && (
-            <Button size="sm" variant="outline" onClick={() => updateMaintenance(m.id, { status: 'IN_PROGRESS' })}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await maintenanceService.updateRecord(m.id, { status: 'IN_PROGRESS' });
+                  toast.success(`Started maintenance for ${m.vehicleName}`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Unable to start job');
+                }
+              }}
+            >
               Start
             </Button>
           )}
           {m.status !== 'COMPLETED' && (
-            <Button size="sm" variant="success" onClick={() => updateMaintenance(m.id, { status: 'COMPLETED', actualCost: m.estimatedCost, completedDate: new Date().toISOString().slice(0, 10) })}>
+            <Button
+              size="sm"
+              variant="success"
+              onClick={async () => {
+                try {
+                  await maintenanceService.updateRecord(m.id, {
+                    status: 'COMPLETED',
+                    actualCost: m.estimatedCost,
+                    completedDate: new Date().toISOString().slice(0, 10),
+                  });
+                  toast.success(`Completed maintenance for ${m.vehicleName}`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Unable to complete job');
+                }
+              }}
+            >
               Complete
             </Button>
           )}

@@ -18,10 +18,10 @@ const FUEL_TYPES: FuelType[] = ['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']
 const TRANSMISSIONS: TransmissionType[] = ['MANUAL', 'AUTOMATIC', 'CVT'];
 const currentYear = new Date().getFullYear();
 
-const REG_NUMBER_REGEX = /^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,3}\s?\d{4}$/i;
+const REG_NUMBER_REGEX = /^[A-Z]{2}[\s-]?\d{1,2}[\s-]?[A-Z]{1,3}[\s-]?\d{4}$/i;
 
 const editVehicleSchema = z.object({
-  category: z.enum(['CAR', 'BIKE', 'SCOOTER', 'SUV', 'LUXURY', 'EV', 'VAN', 'PICKUP']),
+  category: z.enum(['CAR', 'BIKE', 'SCOOTER', 'SUV', 'LUXURY', 'ELECTRIC', 'EV', 'VAN', 'COMMERCIAL', 'PICKUP']),
   brand: z.string().trim().min(2, 'Brand is required'),
   model: z.string().trim().min(1, 'Model is required'),
   year: z.coerce.number().int().min(1995, 'Year must be 1995 or later').max(currentYear + 1),

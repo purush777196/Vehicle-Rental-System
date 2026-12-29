@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { ENV } from '../config/env';
 import { ROLE_DEFINITIONS, type UserRole } from '../config/roles';
 import { registerUnauthorizedHandler, setInMemoryAccessToken } from '../services/apiClient';
 
@@ -54,14 +55,16 @@ export const useAppStore = create<AppStoreState>()(
   persist(
     (set, get) => ({
       theme: 'light',
-      currentUser: {
-        id: ROLE_DEFINITIONS.CUSTOMER.demoUserId,
-        name: ROLE_DEFINITIONS.CUSTOMER.demoName,
-        email: ROLE_DEFINITIONS.CUSTOMER.demoEmail,
-        role: 'CUSTOMER',
-        isDemoUser: true,
-      },
-      sessionExpiresAt: Date.now() + SESSION_DURATION_MS,
+      currentUser: ENV.USE_MOCK_API
+        ? {
+            id: ROLE_DEFINITIONS.CUSTOMER.demoUserId,
+            name: ROLE_DEFINITIONS.CUSTOMER.demoName,
+            email: ROLE_DEFINITIONS.CUSTOMER.demoEmail,
+            role: 'CUSTOMER',
+            isDemoUser: true,
+          }
+        : null,
+      sessionExpiresAt: ENV.USE_MOCK_API ? Date.now() + SESSION_DURATION_MS : null,
       sessionExpiredReason: null,
       sidebarCollapsed: false,
       globalSearchQuery: '',
@@ -81,6 +84,9 @@ export const useAppStore = create<AppStoreState>()(
       setGlobalSearchQuery: (globalSearchQuery) => set({ globalSearchQuery }),
 
       loginAsDemoRole: (role) => {
+        if (!ENV.USE_MOCK_API || !ENV.ENABLE_DEMO_MODE) {
+          throw new Error('Demo role switching is disabled when live Spring Security mode is active.');
+        }
         const def = ROLE_DEFINITIONS[role];
         const sessionUser: AuthSessionUser = {
           id: def.demoUserId,
@@ -137,6 +143,10 @@ export const useAppStore = create<AppStoreState>()(
       onRehydrateStorage: () => (state) => {
         if (state?.theme) {
           applyThemeClass(state.theme);
+        }
+        if (!ENV.USE_MOCK_API && state?.currentUser?.isDemoUser) {
+          state.logout();
+          return;
         }
         if (state?.currentUser && state.sessionExpiresAt && Date.now() > state.sessionExpiresAt) {
           state.expireSession();

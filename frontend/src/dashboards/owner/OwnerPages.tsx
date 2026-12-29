@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { bookingService } from '../../services/bookingService';
 import { ownerService } from '../../services/ownerService';
 import { useAppStore } from '../../store/appStore';
 import type { Booking, Vehicle, VehicleCategory } from '../../types/domain';
@@ -39,7 +40,7 @@ const OWNER_CHART_DATA = [
 ];
 
 export const OwnerOverviewPage: React.FC = () => {
-  const { vehicles, bookings, owners, transitionBookingStatus } = useMockRepository();
+  const { vehicles, bookings, owners } = useMockRepository();
   const userEmail = useAppStore((s) => s.currentUser?.email);
   const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
   const myVehicles = owner ? vehicles.filter((v) => v.ownerId === owner.id && !v.archived) : [];
@@ -108,9 +109,18 @@ export const OwnerOverviewPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="success"
-                    onClick={() => {
-                      transitionBookingStatus(b.id, 'CONFIRMED', owner.name, 'Confirmed by vehicle owner');
-                      toast.success(`Accepted ${b.referenceCode}`);
+                    onClick={async () => {
+                      try {
+                        await bookingService.transitionStatus(
+                          b.id,
+                          'CONFIRMED',
+                          owner.name,
+                          'Confirmed by vehicle owner'
+                        );
+                        toast.success(`Accepted ${b.referenceCode}`);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to accept booking');
+                      }
                     }}
                   >
                     Accept
@@ -118,9 +128,18 @@ export const OwnerOverviewPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="danger"
-                    onClick={() => {
-                      transitionBookingStatus(b.id, 'REJECTED', owner.name, 'Declined by vehicle owner');
-                      toast.info(`Declined ${b.referenceCode}`);
+                    onClick={async () => {
+                      try {
+                        await bookingService.transitionStatus(
+                          b.id,
+                          'REJECTED',
+                          owner.name,
+                          'Declined by vehicle owner'
+                        );
+                        toast.info(`Declined ${b.referenceCode}`);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to reject booking');
+                      }
                     }}
                   >
                     Reject
@@ -137,7 +156,7 @@ export const OwnerOverviewPage: React.FC = () => {
 };
 
 export const OwnerVehiclesPage: React.FC = () => {
-  const { vehicles, owners, branches, addVehicle, updateVehicle } = useMockRepository();
+  const { vehicles, owners, branches } = useMockRepository();
   const userEmail = useAppStore((s) => s.currentUser?.email);
   const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
   const myVehicles = vehicles.filter((v) => v.ownerId === owner.id);
@@ -150,7 +169,7 @@ export const OwnerVehiclesPage: React.FC = () => {
   const [dailyRate, setDailyRate] = useState(3200);
   const [branchId, setBranchId] = useState(branches[0].id);
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     const branch = branches.find((b) => b.id === branchId) || branches[0];
     const newVeh: Vehicle = {
@@ -203,11 +222,15 @@ export const OwnerVehiclesPage: React.FC = () => {
       healthScore: 98,
       description: `Owner-listed ${name} stationed at ${branch.name}.`,
     };
-    addVehicle(newVeh);
-    setAddOpen(false);
-    setName('');
-    setRegNo('');
-    toast.success('Vehicle added and submitted for Admin approval!');
+    try {
+      await ownerService.addOwnerVehicle(newVeh);
+      setAddOpen(false);
+      setName('');
+      setRegNo('');
+      toast.success('Vehicle added and submitted for Admin approval!');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to submit vehicle');
+    }
   };
 
   const columns: ColumnDef<Vehicle>[] = [
@@ -236,11 +259,15 @@ export const OwnerVehiclesPage: React.FC = () => {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              updateVehicle(v.id, {
-                pricing: { ...v.pricing, dailyRate: v.pricing.dailyRate + 100 },
-              });
-              toast.success(`Increased daily rate for ${v.name} by ₹100`);
+            onClick={async () => {
+              try {
+                await ownerService.updateOwnerVehicle(owner.id, v.id, {
+                  pricing: { ...v.pricing, dailyRate: v.pricing.dailyRate + 100 },
+                });
+                toast.success(`Increased daily rate for ${v.name} by ₹100`);
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Unable to update pricing');
+              }
             }}
           >
             +₹100 Rate
@@ -324,7 +351,7 @@ export const OwnerVehiclesPage: React.FC = () => {
       </Modal>
 
       <Modal
-        isOpen={Boolean(archiveTarget)}
+        open={Boolean(archiveTarget)}
         onClose={() => !archiving && setArchiveTarget(null)}
         title={archiveTarget?.archived ? 'Restore Vehicle' : 'Archive Vehicle'}
       >
@@ -434,7 +461,19 @@ export const OwnerPricingPage: React.FC = () => {
               onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, discountPercent: Number(e.target.value) } })}
             />
           </div>
-          <Button size="sm" onClick={() => toast.success(`Saved pricing rules for ${vehicle.name}`)}>
+          <Button
+            size="sm"
+            onClick={async () => {
+              try {
+                await ownerService.updateOwnerVehicle(owner.id, vehicle.id, {
+                  pricing: vehicle.pricing,
+                });
+                toast.success(`Saved pricing rules for ${vehicle.name}`);
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Unable to save pricing rules');
+              }
+            }}
+          >
             Save Pricing Rules
           </Button>
         </Card>
@@ -450,10 +489,17 @@ export const OwnerPricingPage: React.FC = () => {
             />
             <Button
               size="sm"
-              onClick={() => {
+              onClick={async () => {
                 if (!vehicle.blockedDates.includes(blockDate)) {
-                  updateVehicle(vehicle.id, { blockedDates: [...vehicle.blockedDates, blockDate] });
-                  toast.success(`Blocked ${blockDate}`);
+                  const next = [...vehicle.blockedDates, blockDate];
+                  try {
+                    await ownerService.updateOwnerVehicle(owner.id, vehicle.id, {
+                      blockedDates: next,
+                    });
+                    toast.success(`Blocked ${blockDate}`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Unable to block date');
+                  }
                 }
               }}
             >
@@ -466,7 +512,16 @@ export const OwnerPricingPage: React.FC = () => {
                 {d}
                 <button
                   type="button"
-                  onClick={() => updateVehicle(vehicle.id, { blockedDates: vehicle.blockedDates.filter((x) => x !== d) })}
+                  onClick={async () => {
+                    const next = vehicle.blockedDates.filter((x) => x !== d);
+                    try {
+                      await ownerService.updateOwnerVehicle(owner.id, vehicle.id, {
+                        blockedDates: next,
+                      });
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to unblock date');
+                    }
+                  }}
                   className="text-[#DC2626]"
                 >
                   <XCircle className="h-3.5 w-3.5" />
@@ -481,7 +536,7 @@ export const OwnerPricingPage: React.FC = () => {
 };
 
 export const OwnerBookingsPage: React.FC = () => {
-  const { bookings, owners, transitionBookingStatus, resolveExtensionRequest } = useMockRepository();
+  const { bookings, owners } = useMockRepository();
   const currentUser = useAppStore((s) => s.currentUser);
   const [trackBookingId, setTrackBookingId] = useState<string | null>(null);
   const owner = owners[0];
@@ -504,10 +559,42 @@ export const OwnerBookingsPage: React.FC = () => {
         <div className="flex flex-wrap gap-1.5">
           {b.status === 'PENDING' && (
             <>
-              <Button size="sm" variant="success" onClick={() => transitionBookingStatus(b.id, 'CONFIRMED', currentUser?.name || owner.name, 'Approved by owner')}>
+              <Button
+                size="sm"
+                variant="success"
+                onClick={async () => {
+                  try {
+                    await bookingService.transitionStatus(
+                      b.id,
+                      'CONFIRMED',
+                      currentUser?.name || owner.name,
+                      'Approved by owner'
+                    );
+                    toast.success(`Accepted ${b.referenceCode}`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Unable to accept booking');
+                  }
+                }}
+              >
                 Accept
               </Button>
-              <Button size="sm" variant="danger" onClick={() => transitionBookingStatus(b.id, 'REJECTED', currentUser?.name || owner.name, 'Rejected by owner')}>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={async () => {
+                  try {
+                    await bookingService.transitionStatus(
+                      b.id,
+                      'REJECTED',
+                      currentUser?.name || owner.name,
+                      'Rejected by owner'
+                    );
+                    toast.info(`Declined ${b.referenceCode}`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Unable to reject booking');
+                  }
+                }}
+              >
                 Reject
               </Button>
             </>
@@ -553,14 +640,17 @@ export const OwnerBookingsPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="success"
-                    onClick={() => {
-                      const res = resolveExtensionRequest(
-                        b.id,
-                        true,
-                        currentUser?.name || owner.name
-                      );
-                      if (res.ok) toast.success(`Extension approved for ${b.referenceCode}`);
-                      else toast.error(res.error);
+                    onClick={async () => {
+                      try {
+                        await bookingService.resolveExtension(
+                          b.id,
+                          true,
+                          currentUser?.name || owner.name
+                        );
+                        toast.success(`Extension approved for ${b.referenceCode}`);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to approve extension');
+                      }
                     }}
                   >
                     Approve Extension
@@ -568,9 +658,17 @@ export const OwnerBookingsPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="danger"
-                    onClick={() => {
-                      resolveExtensionRequest(b.id, false, currentUser?.name || owner.name);
-                      toast.info(`Extension declined for ${b.referenceCode}`);
+                    onClick={async () => {
+                      try {
+                        await bookingService.resolveExtension(
+                          b.id,
+                          false,
+                          currentUser?.name || owner.name
+                        );
+                        toast.info(`Extension declined for ${b.referenceCode}`);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to decline extension');
+                      }
                     }}
                   >
                     Decline Extension

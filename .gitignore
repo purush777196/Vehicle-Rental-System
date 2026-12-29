@@ -9,6 +9,7 @@ dist/
 frontend/dist/
 build/
 out/
+backend/target/
 
 # Environment variables
 .env
@@ -18,6 +19,7 @@ out/
 .env.production.local
 frontend/.env
 frontend/.env.local
+backend/.env
 
 # Logs
 logs/

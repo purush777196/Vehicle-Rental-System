@@ -3,6 +3,7 @@ import { useMockRepository } from '../mocks/mockRepository';
 import { useAppStore } from '../store/appStore';
 import type { Branch, SavedAddress, SavedAddressPayload } from '../types/domain';
 import { apiClient } from './apiClient';
+import { syncDashboardFromBackend } from './backendSync';
 
 export const INDIAN_PIN_CODE_REGEX = /^[1-9]\d{5}$/;
 
@@ -57,6 +58,7 @@ export const addressService = {
     const cid = resolveCustomerId(customerId);
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.post<SavedAddress>('/customers/me/addresses', payload);
+      await syncDashboardFromBackend();
       return data;
     }
     const res = useMockRepository.getState().addSavedAddress({ customerId: cid, payload });
@@ -77,6 +79,7 @@ export const addressService = {
         `/customers/me/addresses/${id}`,
         payload
       );
+      await syncDashboardFromBackend();
       return data;
     }
     const res = useMockRepository.getState().updateSavedAddress({
@@ -94,6 +97,7 @@ export const addressService = {
     const cid = resolveCustomerId(customerId);
     if (!ENV.USE_MOCK_API) {
       await apiClient.delete(`/customers/me/addresses/${id}`);
+      await syncDashboardFromBackend();
       return;
     }
     const res = useMockRepository.getState().deleteSavedAddress({ id, customerId: cid });
@@ -108,6 +112,7 @@ export const addressService = {
       const { data } = await apiClient.patch<SavedAddress>(
         `/customers/me/addresses/${id}/default`
       );
+      await syncDashboardFromBackend();
       return data;
     }
     const res = useMockRepository.getState().setDefaultSavedAddress({ id, customerId: cid });
