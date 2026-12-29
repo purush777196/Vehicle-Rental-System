@@ -755,6 +755,7 @@ export const MaintenanceJobsPage: React.FC = () => {
   const { maintenance, vehicles } = useMockRepository();
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<MaintenanceRecord | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [vehId, setVehId] = useState(vehicles[0]?.id || '');
   const [type, setType] = useState<MaintenanceRecord['type']>('PREVENTIVE_SERVICE');
   const [priority, setPriority] = useState<MaintenancePriority>('MEDIUM');
@@ -793,7 +794,36 @@ export const MaintenanceJobsPage: React.FC = () => {
     }
   };
 
+  const allSelected = maintenance.length > 0 && selectedIds.length === maintenance.length;
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? [] : maintenance.map((m) => m.id));
+  };
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+
   const columns: ColumnDef<MaintenanceRecord>[] = [
+    {
+      key: 'select',
+      header: (
+        <input
+          type="checkbox"
+          aria-label="Select all maintenance records"
+          checked={allSelected}
+          onChange={toggleSelectAll}
+          className="accent-[#2563EB]"
+        />
+      ),
+      render: (m) => (
+        <input
+          type="checkbox"
+          aria-label={`Select ${m.vehicleName}`}
+          checked={selectedIds.includes(m.id)}
+          onChange={() => toggleSelectRow(m.id)}
+          className="accent-[#2563EB]"
+        />
+      ),
+    },
     {
       key: 'veh',
       header: 'Vehicle',
@@ -869,6 +899,14 @@ export const MaintenanceJobsPage: React.FC = () => {
           </Button>
         }
       />
+      {selectedIds.length > 0 && (
+        <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-4 py-2 text-xs">
+          <span className="font-semibold">{selectedIds.length} selected</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => setSelectedIds([])}>
+            Clear Selection
+          </Button>
+        </div>
+      )}
       <DataTable data={maintenance} columns={columns} keyExtractor={(m) => m.id} searchKeys={(m) => `${m.vehicleName} ${m.technicianName} ${m.type}`} />
 
       {selectedRecord && (
