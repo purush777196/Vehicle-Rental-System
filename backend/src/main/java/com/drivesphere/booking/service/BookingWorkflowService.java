@@ -326,8 +326,9 @@ public class BookingWorkflowService {
         VehicleEntity vehicle = vehicleRepo.findByIdForUpdate(b.getVehicleId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle not found"));
 
-        if (vehicle.isArchived() && Set.of("READY_FOR_PICKUP", "ACTIVE").contains(targetStatus)) {
-            throw new ApiException(HttpStatus.CONFLICT, "Vehicle is archived");
+        if ((vehicle.isArchived() || !"APPROVED".equals(vehicle.getApprovalStatus()))
+                && Set.of("READY_FOR_PICKUP", "ACTIVE").contains(targetStatus)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Vehicle is archived or awaiting approval");
         }
         if ("CONFIRMED".equals(targetStatus)) {
             AvailabilityCheckResponse avail = catalogService.checkAvailabilityInternal(vehicle, b.getPickupDate(), b.getReturnDate(), b.getId());

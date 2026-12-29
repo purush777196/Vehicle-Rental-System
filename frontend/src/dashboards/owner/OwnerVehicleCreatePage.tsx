@@ -118,6 +118,7 @@ export const OwnerVehicleCreatePage: React.FC = () => {
       ownerName: owner.name,
       status: 'PENDING_APPROVAL',
       approvalStatus: 'PENDING',
+      approvalSubmittedAt: new Date().toISOString(),
       rating: 0,
       reviewCount: 0,
       totalTrips: 0,

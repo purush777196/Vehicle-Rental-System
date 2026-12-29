@@ -251,13 +251,36 @@ export const ownerService = {
       );
       return data;
     }
-    const vehicle = useMockRepository
-      .getState()
-      .vehicles.find((v) => v.id === vehicleId && v.ownerId === ownerId);
+    const user = useAppStore.getState().currentUser;
+    const repo = useMockRepository.getState();
+    const owner = repo.owners.find(o => o.id === user?.id || o.email === user?.email);
+    if (user?.role !== 'VEHICLE_OWNER' || !owner || (ownerId !== 'me' && owner.id !== ownerId)) {
+      throw new Error('Unauthorized vehicle');
+    }
+    const vehicle = repo.vehicles.find(v => v.id === vehicleId && v.ownerId === owner.id);
     if (!vehicle) {
       throw new Error('Vehicle not found');
     }
     return vehicle;
+  },
+
+  async resubmitVehicle(vehicleId: string): Promise<Vehicle> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<Vehicle>(`/owners/me/vehicles/${vehicleId}/resubmit`);
+      await syncDashboardFromBackend();
+      return data;
+    }
+    const vehicle = await this.getOwnerVehicleApprovalStatus('me', vehicleId);
+    if (vehicle.archived || vehicle.approvalStatus !== 'REJECTED') {
+      throw new Error('Only rejected, unarchived vehicles can be resubmitted');
+    }
+    const updated: Vehicle = {
+      ...vehicle, approvalStatus: 'PENDING', status: 'PENDING_APPROVAL',
+      approvalSubmittedAt: new Date().toISOString(), approvalReviewedAt: undefined,
+      approvalRejectionReason: undefined,
+    };
+    useMockRepository.getState().updateVehicle(vehicleId, updated);
+    return updated;
   },
 
   async getOwnerVehicles(ownerId: string): Promise<Vehicle[]> {
@@ -322,6 +345,10 @@ export const ownerService = {
       ...patch,
       pricing: patch.pricing ? { ...existing.pricing, ...patch.pricing } : existing.pricing,
     };
+    merged.approvalStatus = existing.approvalStatus;
+    merged.approvalSubmittedAt = existing.approvalSubmittedAt;
+    merged.approvalReviewedAt = existing.approvalReviewedAt;
+    merged.approvalRejectionReason = existing.approvalRejectionReason;
     const identity = ['brand', 'model', 'year', 'category', 'fuelType', 'transmission', 'seatingCapacity',
       'registrationDate', 'registrationExpiry', 'registrationState', 'registrationAuthority'] as const;
     if (identity.some(field => existing[field] !== merged[field]) ||

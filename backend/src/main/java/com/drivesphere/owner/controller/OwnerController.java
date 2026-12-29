@@ -421,7 +421,7 @@ public class OwnerController {
         jdbc.update("DELETE FROM owner_document_files WHERE owner_id = ? AND document_id = ?", ownerId, id);
     }
 
-    private VehicleEntity documentVehicle(UserPrincipal principal, String ownerId, String vehicleId, boolean lock) {
+    private VehicleEntity ownedVehicle(UserPrincipal principal, String ownerId, String vehicleId, boolean lock) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
         VehicleEntity vehicle = (lock ? vehicleRepo.findByIdForUpdate(vehicleId) : vehicleRepo.findById(vehicleId))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle not found"));
@@ -440,7 +440,7 @@ public class OwnerController {
     @PreAuthorize("hasAnyRole('VEHICLE_OWNER', 'SUPER_ADMIN')")
     public ResponseEntity<List<Map<String, Object>>> listVehicleDocuments(@AuthenticationPrincipal UserPrincipal principal,
             @PathVariable String ownerId, @PathVariable String vehicleId) {
-        VehicleEntity vehicle = documentVehicle(principal, ownerId, vehicleId, false);
+        VehicleEntity vehicle = ownedVehicle(principal, ownerId, vehicleId, false);
         return ResponseEntity.ok().header("Cache-Control", "private, no-store").body(vehicleDocuments(vehicle));
     }
 
@@ -451,7 +451,7 @@ public class OwnerController {
             @PathVariable String ownerId, @PathVariable String vehicleId, @RequestParam String documentType,
             @RequestParam String expiryDate, @RequestParam(required = false) String replaceId,
             @RequestPart MultipartFile file) throws java.io.IOException {
-        VehicleEntity vehicle = documentVehicle(principal, ownerId, vehicleId, true);
+        VehicleEntity vehicle = ownedVehicle(principal, ownerId, vehicleId, true);
         if (!Set.of("RC", "INSURANCE", "PUC").contains(documentType)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Expected RC, INSURANCE or PUC");
         }
@@ -503,7 +503,7 @@ public class OwnerController {
     @PreAuthorize("hasAnyRole('VEHICLE_OWNER', 'SUPER_ADMIN')")
     public ResponseEntity<byte[]> previewVehicleDocument(@AuthenticationPrincipal UserPrincipal principal,
             @PathVariable String ownerId, @PathVariable String vehicleId, @PathVariable String docId) {
-        VehicleEntity vehicle = documentVehicle(principal, ownerId, vehicleId, false);
+        VehicleEntity vehicle = ownedVehicle(principal, ownerId, vehicleId, false);
         var doc = vehicleDocuments(vehicle).stream().filter(d -> docId.equals(d.get("id"))).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle document not found"));
         return privateFile(vehicle.getOwnerId(), docId, MediaType.parseMediaType((String) doc.get("mimeType")));
@@ -515,7 +515,7 @@ public class OwnerController {
     public Map<String, Object> reviewVehicleDocument(@AuthenticationPrincipal UserPrincipal principal,
             @PathVariable String ownerId, @PathVariable String vehicleId, @PathVariable String docId,
             @RequestBody Map<String, String> review) {
-        VehicleEntity vehicle = documentVehicle(principal, ownerId, vehicleId, true);
+        VehicleEntity vehicle = ownedVehicle(principal, ownerId, vehicleId, true);
         var docs = vehicleDocuments(vehicle);
         var doc = docs.stream().filter(d -> docId.equals(d.get("id"))).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle document not found"));
@@ -579,6 +579,23 @@ public class OwnerController {
             throw new ApiException(HttpStatus.FORBIDDEN, "Not authorized to view this vehicle");
         }
         return mapper.toVehicleDto(v);
+    }
+
+    @PostMapping("/{ownerId}/vehicles/{vehicleId}/resubmit")
+    @PreAuthorize("hasRole('VEHICLE_OWNER')")
+    @Transactional
+    public VehicleDto resubmitVehicle(@AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String ownerId, @PathVariable String vehicleId) {
+        VehicleEntity vehicle = ownedVehicle(principal, ownerId, vehicleId, true);
+        if (vehicle.isArchived() || !"REJECTED".equals(vehicle.getApprovalStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Only rejected, unarchived vehicles can be resubmitted");
+        }
+        vehicle.setStatus("PENDING_APPROVAL");
+        vehicle.setApprovalStatus("PENDING");
+        vehicle.setApprovalSubmittedAt(Instant.now().toString());
+        vehicle.setApprovalReviewedAt(null);
+        vehicle.setApprovalRejectionReason(null);
+        return mapper.toVehicleDto(vehicleRepo.save(vehicle));
     }
 
     @PutMapping("/{ownerId}/vehicles/{vehicleId}")

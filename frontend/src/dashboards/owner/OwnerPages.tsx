@@ -217,7 +217,15 @@ export const OwnerVehiclesPage: React.FC = () => {
     },
     { key: 'cat', header: 'Category', render: (v) => <span className="text-xs font-semibold">{v.category}</span> },
     { key: 'rate', header: 'Daily Rate', render: (v) => <span className="font-bold">{formatINR(v.pricing.dailyRate)}</span> },
-    { key: 'approval', header: 'Approval', render: (v) => <StatusBadge status={v.approvalStatus} /> },
+    {
+      key: 'approval', header: 'Approval',
+      render: (v) => (
+        <button type="button" className="space-y-1 text-left" onClick={() => navigate(`/owner/vehicles/${v.id}/approval`)}>
+          <StatusBadge status={v.approvalStatus} />
+          <span className="block text-xs text-blue-600 underline dark:text-blue-400">Track approval</span>
+        </button>
+      ),
+    },
     { key: 'status', header: 'Status', render: (v) => <StatusBadge status={v.archived ? 'ARCHIVED' : v.status} /> },
     {
       key: 'actions',

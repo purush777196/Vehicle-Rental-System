@@ -15,7 +15,6 @@ import { Button } from '../../components/ui/Button';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { ownerService } from '../../services/ownerService';
-import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import type { Vehicle } from '../../types/domain';
 import { formatDate } from '../../utils/formatters';
@@ -23,16 +22,14 @@ import { formatDate } from '../../utils/formatters';
 export const OwnerVehicleApprovalPage: React.FC = () => {
   const { vehicleId } = useParams<{ vehicleId: string }>();
   const navigate = useNavigate();
-  const owners = useMockRepository((s) => s.owners);
-  const userEmail = useAppStore((s) => s.currentUser?.email);
-  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
-
+  const user = useAppStore(s => s.currentUser);
+  const [submitting, setSubmitting] = useState(false);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadStatus = useCallback(async () => {
-    if (!owner || !vehicleId) {
+    if (user?.role !== 'VEHICLE_OWNER' || !vehicleId) {
       setError('Vehicle not found');
       setLoading(false);
       return;
@@ -40,7 +37,7 @@ export const OwnerVehicleApprovalPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const fresh = await ownerService.getOwnerVehicleApprovalStatus(owner.id, vehicleId);
+      const fresh = await ownerService.getOwnerVehicleApprovalStatus('me', vehicleId);
       setVehicle(fresh);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load approval status';
@@ -49,7 +46,7 @@ export const OwnerVehicleApprovalPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [owner, vehicleId]);
+  }, [user, vehicleId]);
 
   useEffect(() => {
     void loadStatus();
@@ -88,17 +85,28 @@ export const OwnerVehicleApprovalPage: React.FC = () => {
     );
   }
 
-  const submittedAt = vehicle.approvalSubmittedAt || vehicle.lastServiceDate;
+  const submittedAt = vehicle.approvalSubmittedAt;
+  const resubmit = async () => {
+    setSubmitting(true);
+    try {
+      setVehicle(await ownerService.resubmitVehicle(vehicle.id));
+      toast.success('Vehicle resubmitted for review');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to resubmit vehicle');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={`Approval — ${vehicle.name}`}
-        subtitle="Read-only status. Only authorized DriveSphere admins can approve or reject vehicles."
+        subtitle="Only DriveSphere administrators can approve or reject vehicles."
         actions={
           <div className="flex items-center gap-2">
             <StatusBadge status={vehicle.approvalStatus} />
-            <Button variant="outline" size="sm" onClick={() => void loadStatus()}>
+            <Button variant="outline" size="sm" disabled={submitting} onClick={() => void loadStatus()}>
               <RefreshCw className="h-3.5 w-3.5 mr-1" />
               Refresh
             </Button>
@@ -129,15 +137,28 @@ export const OwnerVehicleApprovalPage: React.FC = () => {
                 ? 'Vehicle Approved'
                 : vehicle.approvalStatus === 'REJECTED'
                 ? 'Vehicle Rejected'
-                : 'Pending Admin Review'}
+                : vehicle.approvalStatus === 'UNDER_REVIEW' ? 'Under Review' : 'Pending Admin Review'}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
               {vehicle.approvalStatus === 'APPROVED'
-                ? 'This vehicle is approved and eligible for customer bookings.'
+                ? 'This vehicle has passed administrator review.'
                 : vehicle.approvalStatus === 'REJECTED'
                 ? 'This vehicle was rejected. Please review the reason below and resubmit after corrections.'
+                : vehicle.approvalStatus === 'UNDER_REVIEW'
+                ? 'An administrator is reviewing this vehicle. Bookings are disabled until approval.'
                 : 'This vehicle is waiting for administrator review.'}
             </p>
+            {vehicle.approvalStatus === 'REJECTED' && (
+              <div className="flex flex-wrap gap-2 py-2">
+                <Button variant="outline" size="sm" onClick={() => navigate(`/owner/vehicles/${vehicle.id}/edit`)}>Edit vehicle</Button>
+                <Button variant="outline" size="sm" onClick={() => navigate(`/owner/vehicles/${vehicle.id}/documents`)}>Documents</Button>
+                {vehicle.archived ? <span>Restore this vehicle before resubmitting.</span> : (
+                  <Button size="sm" disabled={submitting} onClick={resubmit}>
+                    {submitting ? 'Submitting…' : 'Resubmit for review'}
+                  </Button>
+                )}
+              </div>
+            )}
             {vehicle.approvalStatus === 'REJECTED' && vehicle.approvalRejectionReason && (
               <div className="mt-2 p-3 rounded-lg bg-red-100/70 dark:bg-red-900/40 text-sm text-red-800 dark:text-red-200 flex items-start gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
@@ -153,7 +174,7 @@ export const OwnerVehicleApprovalPage: React.FC = () => {
       <Card className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
         <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
           <p className="text-xs text-slate-500">Submission Date</p>
-          <p className="font-semibold mt-0.5">{formatDate(submittedAt)}</p>
+          <p className="font-semibold mt-0.5">{submittedAt ? formatDate(submittedAt) : 'No submission date recorded'}</p>
         </div>
         <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
           <p className="text-xs text-slate-500">Review Date</p>
