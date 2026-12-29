@@ -23,6 +23,10 @@ export const MaintenanceOverviewPage: React.FC = () => {
   const overdue = maintenance.filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY').length;
   const completed = maintenance.filter((m) => m.status === 'COMPLETED').length;
   const pendingRequests = maintenance.filter((m) => m.status === 'SCHEDULED' || m.status === 'IN_PROGRESS').length;
+  const upcomingSchedule = maintenance
+    .filter((m) => m.status === 'SCHEDULED')
+    .sort((a, b) => new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime())
+    .slice(0, 3);
   const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
 
   return (
@@ -79,6 +83,30 @@ export const MaintenanceOverviewPage: React.FC = () => {
           ))}
         </Card>
       </div>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Upcoming Maintenance</h2>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View Schedule
+          </Link>
+        </div>
+        {upcomingSchedule.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">No upcoming scheduled maintenance.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {upcomingSchedule.map((m) => (
+              <div key={m.id} className="py-2.5 flex justify-between items-center">
+                <div>
+                  <p className="font-bold">{m.vehicleName}</p>
+                  <p className="text-slate-500">Scheduled: {m.scheduledDate}</p>
+                </div>
+                <StatusBadge status={m.status} />
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 };
