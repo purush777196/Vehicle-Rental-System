@@ -109,10 +109,15 @@ export const ownerService = {
   async saveOwnerOnboardingDraft(ownerId: string, draft: OwnerOnboardingDraft): Promise<OwnerOnboardingDraft> {
     const nextDraft: OwnerOnboardingDraft = {
       ...draft,
-      status: draft.status === 'NOT_STARTED' ? 'IN_PROGRESS' : draft.status,
+      // Prevent client-side self-approval; only an admin can mark onboarding APPROVED.
+      status:
+        draft.status === 'NOT_STARTED' || draft.status === 'APPROVED'
+          ? 'IN_PROGRESS'
+          : draft.status,
     };
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.put<OwnerOnboardingDraft>(`/owners/${ownerId}/onboarding`, nextDraft);
+      await syncDashboardFromBackend();
       return data;
     }
     useMockRepository.getState().updateOwner(ownerId, { onboarding: nextDraft });

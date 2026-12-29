@@ -90,4 +90,24 @@ describe('OwnerOnboardingPage & ownerService onboarding', () => {
       expect(screen.getByText(/onboarding submitted for review/i)).toBeInTheDocument();
     });
   });
+
+  it('displays checklist completion percentage, pending steps, and prevents self-approval', async () => {
+    const data = await ownerService.getOwnerOnboarding();
+    const saved = await ownerService.saveOwnerOnboardingDraft(data!.owner.id, {
+      ...data!.draft,
+      status: 'APPROVED',
+    });
+    expect(saved.status).toBe('IN_PROGRESS');
+
+    render(
+      <MemoryRouter>
+        <OwnerOnboardingPage />
+      </MemoryRouter>
+    );
+
+    const summary = await screen.findByTestId('onboarding-checklist-summary');
+    expect(summary).toHaveTextContent(/67% complete/i);
+    expect(summary).toHaveTextContent(/pending steps \(1\): required documents/i);
+    expect(screen.getByRole('button', { name: /submit for verification/i })).toBeInTheDocument();
+  });
 });

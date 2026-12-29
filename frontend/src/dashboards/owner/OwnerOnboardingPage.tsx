@@ -95,6 +95,7 @@ export const OwnerOnboardingPage: React.FC = () => {
   const {
     register,
     getValues,
+    watch,
     reset,
     trigger,
     setError: setFormError,
@@ -220,9 +221,14 @@ export const OwnerOnboardingPage: React.FC = () => {
     const nextStep = Math.min(currentStep + 1, STEPS.length - 1);
     setCurrentStep(nextStep);
     if (ownerId) {
-      void ownerService.saveOwnerOnboardingDraft(ownerId, buildDraft(nextStep)).then((saved) => {
-        setStatus(saved.status);
-      });
+      void ownerService
+        .saveOwnerOnboardingDraft(ownerId, buildDraft(nextStep))
+        .then((saved) => {
+          setStatus(saved.status);
+        })
+        .catch(() => {
+          // Non-blocking draft persistence failure
+        });
     }
   };
 
@@ -268,11 +274,57 @@ export const OwnerOnboardingPage: React.FC = () => {
 
   const checkedCount = documents.filter((d) => d.checked).length;
   const requiredCount = documents.filter((d) => d.required).length;
+  const checkedRequiredCount = documents.filter((d) => d.required && d.checked).length;
+  const liveValues = watch();
+
+  const profileCompleted =
+    (liveValues.name?.trim().length ?? 0) >= 2 &&
+    Boolean(liveValues.email?.includes('@')) &&
+    MOBILE_REGEX.test(liveValues.phone?.trim() || '');
+  const businessCompleted =
+    (liveValues.businessName?.trim().length ?? 0) >= 2 &&
+    (liveValues.businessRegistrationNumber?.trim().length ?? 0) >= 4 &&
+    (liveValues.gstNumber?.trim().length ?? 0) >= 5 &&
+    (liveValues.businessAddress?.trim().length ?? 0) >= 5 &&
+    (liveValues.city?.trim().length ?? 0) >= 2 &&
+    (liveValues.state?.trim().length ?? 0) >= 2 &&
+    PIN_CODE_REGEX.test(liveValues.pinCode?.trim() || '');
+  const documentsCompleted = requiredCount > 0 && checkedRequiredCount >= requiredCount;
+
+  const checklistItems = [
+    {
+      id: 'profile',
+      label: 'Profile Completion',
+      done: profileCompleted,
+      targetStep: 0,
+      hint: profileCompleted ? 'Personal contact details complete' : 'Complete name, email & mobile',
+    },
+    {
+      id: 'business',
+      label: 'Business Details',
+      done: businessCompleted,
+      targetStep: 1,
+      hint: businessCompleted ? 'Business registration & address complete' : 'Complete business & address info',
+    },
+    {
+      id: 'documents',
+      label: 'Required Documents',
+      done: documentsCompleted,
+      targetStep: 3,
+      hint: `${checkedRequiredCount}/${requiredCount} required documents confirmed`,
+    },
+  ];
+  const pendingChecklistItems = checklistItems.filter((item) => !item.done);
+  const completedChecklistCount = checklistItems.length - pendingChecklistItems.length;
+  const checklistCompletionPercent = Math.round(
+    (completedChecklistCount / checklistItems.length) * 100
+  );
+
   const progressPercent =
     status === 'SUBMITTED' || status === 'APPROVED'
       ? 100
       : Math.round((currentStep / (STEPS.length - 1)) * 100);
-  const valuesSnapshot = getValues();
+  const valuesSnapshot = liveValues;
 
   if (loading) {
     return (
@@ -362,6 +414,78 @@ export const OwnerOnboardingPage: React.FC = () => {
             style={{ width: `${progressPercent}%` }}
           />
         </div>
+
+        {/* Onboarding Checklist Summary */}
+        <div
+          className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/60 dark:bg-slate-900/40"
+          data-testid="onboarding-checklist-summary"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Onboarding Checklist — {checklistCompletionPercent}% Complete
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {pendingChecklistItems.length === 0
+                  ? 'All checklist items completed. Ready for admin verification.'
+                  : `Pending steps (${pendingChecklistItems.length}): ${pendingChecklistItems
+                      .map((p) => p.label)
+                      .join(', ')}`}
+              </p>
+            </div>
+            {status !== 'SUBMITTED' && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={submitting}
+                onClick={() => {
+                  if (pendingChecklistItems.length > 0) {
+                    setCurrentStep(pendingChecklistItems[0].targetStep);
+                    toast.info(`Please complete ${pendingChecklistItems[0].label} first.`);
+                  } else if (currentStep < STEPS.length - 1) {
+                    setCurrentStep(STEPS.length - 1);
+                  } else {
+                    void handleSubmitFinal();
+                  }
+                }}
+              >
+                Submit for Verification
+              </Button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {checklistItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setCurrentStep(item.targetStep)}
+                className={`p-3 rounded-xl border text-left transition-colors ${
+                  item.done
+                    ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20'
+                    : 'border-amber-200 dark:border-amber-900/60 bg-white dark:bg-slate-900'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {item.label}
+                  </span>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      item.done
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {item.done ? 'Completed' : 'Pending'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{item.hint}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           {STEPS.map((step) => {
             const Icon = step.icon;
