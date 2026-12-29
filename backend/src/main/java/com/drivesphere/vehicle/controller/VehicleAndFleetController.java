@@ -158,13 +158,11 @@ public class VehicleAndFleetController {
 
     @PatchMapping("/fleet/vehicles/{id}/status")
     @PreAuthorize("hasAnyRole('FLEET_MANAGER', 'OPERATIONS_STAFF', 'MAINTENANCE_MANAGER', 'SUPER_ADMIN')")
-    public VehicleDto updateFleetStatus(@PathVariable String id, @RequestBody Map<String, String> body) {
-        VehicleEntity v = vehicleRepository.findById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle not found"));
-        String status = body.getOrDefault("status", "").trim().toUpperCase();
-        if (status.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Status is required");
-        v.setStatus(status);
-        return mapper.toVehicleDto(vehicleRepository.save(v));
+    public VehicleDto updateFleetStatus(@PathVariable String id, @RequestBody Map<String, String> body,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        String status = body.get("status");
+        if (status == null || status.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Status is required");
+        return catalogService.updateVehicle(id, Map.of("status", status), principal);
     }
 
     @GetMapping("/fleet/transfers")

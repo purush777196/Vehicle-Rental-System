@@ -442,8 +442,8 @@ export const useMockRepository = create<MockRepositoryState>()(
       },
 
       createBooking: (booking) => {
-        if (!get().vehicles.some(v => v.id === booking.vehicleId && !v.archived && v.approvalStatus === 'APPROVED')) {
-          return { ok: false, error: 'Vehicle is archived or awaiting approval.' };
+        if (!get().vehicles.some(v => v.id === booking.vehicleId && !v.archived && v.status !== 'INACTIVE' && v.approvalStatus === 'APPROVED')) {
+          return { ok: false, error: 'Vehicle is inactive, archived or awaiting approval.' };
         }
         const duplicate = get().bookings.find(
           (b) =>
@@ -701,8 +701,8 @@ export const useMockRepository = create<MockRepositoryState>()(
         const booking = get().bookings.find((b) => b.id === bookingId);
         if (!booking) return { ok: false, error: 'Booking not found.' };
         if (['CONFIRMED', 'READY_FOR_PICKUP', 'ACTIVE'].includes(nextStatus) &&
-            !get().vehicles.some(v => v.id === booking.vehicleId && !v.archived && v.approvalStatus === 'APPROVED')) {
-          return { ok: false, error: 'Vehicle is archived or awaiting approval.' };
+            !get().vehicles.some(v => v.id === booking.vehicleId && !v.archived && v.status !== 'INACTIVE' && v.approvalStatus === 'APPROVED')) {
+          return { ok: false, error: 'Vehicle is inactive, archived or awaiting approval.' };
         }
         const allowed = VALID_BOOKING_TRANSITIONS[booking.status] ?? [];
         if (!allowed.includes(nextStatus)) {
@@ -775,7 +775,7 @@ export const useMockRepository = create<MockRepositoryState>()(
               if (nextStatus === 'ACTIVE') return { ...v, status: 'RENTED' };
               if (nextStatus === 'CONFIRMED' || nextStatus === 'READY_FOR_PICKUP') return { ...v, status: 'RESERVED' };
               if (nextStatus === 'COMPLETED' || nextStatus === 'CANCELLED' || nextStatus === 'REJECTED' || nextStatus === 'NO_SHOW') {
-                return { ...v, status: 'AVAILABLE', totalTrips: nextStatus === 'COMPLETED' ? v.totalTrips + 1 : v.totalTrips };
+                return { ...v, status: v.status === 'INACTIVE' ? 'INACTIVE' : 'AVAILABLE', totalTrips: nextStatus === 'COMPLETED' ? v.totalTrips + 1 : v.totalTrips };
               }
               return v;
             }),
@@ -1599,7 +1599,7 @@ export const useMockRepository = create<MockRepositoryState>()(
         set((state) => ({
           maintenance: [record, ...state.maintenance],
           vehicles: state.vehicles.map((v) =>
-            v.id === record.vehicleId && (record.status === 'IN_PROGRESS' || record.status === 'EMERGENCY')
+            v.id === record.vehicleId && v.status !== 'INACTIVE' && (record.status === 'IN_PROGRESS' || record.status === 'EMERGENCY')
               ? { ...v, status: 'MAINTENANCE' }
               : v
           ),
@@ -1611,7 +1611,7 @@ export const useMockRepository = create<MockRepositoryState>()(
           return {
             maintenance: state.maintenance.map((m) => (m.id === id ? { ...m, ...patch } : m)),
             vehicles: state.vehicles.map((v) => {
-              if (!target || v.id !== target.vehicleId) return v;
+              if (!target || v.id !== target.vehicleId || v.status === 'INACTIVE') return v;
               if (patch.status === 'COMPLETED') return { ...v, status: 'AVAILABLE', healthScore: Math.min(100, v.healthScore + 12) };
               if (patch.status === 'IN_PROGRESS' || patch.status === 'EMERGENCY') return { ...v, status: 'MAINTENANCE' };
               return v;

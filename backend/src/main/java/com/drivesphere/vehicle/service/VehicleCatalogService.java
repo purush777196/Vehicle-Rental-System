@@ -330,17 +330,15 @@ public class VehicleCatalogService {
                 if (principal.role() != Role.VEHICLE_OWNER && principal.role() != Role.SUPER_ADMIN) {
                     throw new ApiException(HttpStatus.FORBIDDEN, "Only the owner or administrator can archive or restore a vehicle");
                 }
-                if (archived && bookingRepository.blocksArchival(id, Instant.now())) {
+                if (archived && bookingRepository.hasActiveOrUpcomingRental(id, Instant.now())) {
                     throw new ApiException(HttpStatus.CONFLICT, "Cannot archive a vehicle with an active rental or upcoming confirmed booking");
                 }
                 v.setArchived(archived);
             }
         }
         if (patch.containsKey("status")) {
-            String nextStatus = String.valueOf(patch.get("status")).toUpperCase();
-            if ("APPROVED".equalsIgnoreCase(v.getApprovalStatus()) || identityService.isStaffOrAdmin(principal)) {
-                v.setStatus(nextStatus);
-            }
+            String next = requiredText(patch, "status", 1, 24).toUpperCase(Locale.ROOT);
+            if (!next.equals(v.getStatus())) changeStatus(v, next, principal);
         }
         if (patch.containsKey("pricing")) {
             if (!(patch.get("pricing") instanceof Map<?, ?> pricing) || pricing.isEmpty()) {
@@ -357,6 +355,42 @@ public class VehicleCatalogService {
         }
 
         return mapper.toVehicleDto(vehicleRepository.save(v));
+    }
+
+    private void changeStatus(VehicleEntity v, String next, UserPrincipal principal) {
+        boolean owner = principal.role() == Role.VEHICLE_OWNER;
+        if (owner && !Set.of("AVAILABLE", "INACTIVE").contains(next)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Owners can only activate or deactivate vehicles");
+        }
+        if ("INACTIVE".equals(next) && bookingRepository.hasActiveOrUpcomingRental(v.getId(), Instant.now())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Cannot deactivate a vehicle with an active rental or upcoming confirmed booking");
+        }
+        if (owner && (v.isArchived() || !"APPROVED".equals(v.getApprovalStatus())
+                || !Set.of("AVAILABLE", "INACTIVE").contains(v.getStatus()))) {
+            throw new ApiException(HttpStatus.CONFLICT, "Only approved, unarchived vehicles outside rentals and maintenance can be toggled");
+        }
+        if ("INACTIVE".equals(v.getStatus()) && !"AVAILABLE".equals(next)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Activate this vehicle before changing its operational status");
+        }
+        if ("AVAILABLE".equals(next) && "INACTIVE".equals(v.getStatus())) {
+            if (v.isArchived() || !"APPROVED".equals(v.getApprovalStatus())) {
+                throw new ApiException(HttpStatus.CONFLICT, "Activation requires an approved, unarchived vehicle");
+            }
+            LocalDate today = LocalDate.now(IST);
+            try {
+                if (LocalDate.parse(v.getRegistrationExpiry()).isBefore(today)
+                        || LocalDate.parse(v.getInsuranceExpiry()).isBefore(today)) {
+                    throw new ApiException(HttpStatus.CONFLICT, "Renew registration and insurance before activation");
+                }
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new ApiException(HttpStatus.CONFLICT, "Valid registration and insurance expiry dates are required");
+            }
+            boolean maintenance = maintenanceRepository.findByVehicleIdOrderByCreatedAtDesc(v.getId()).stream()
+                    .anyMatch(m -> Set.of("IN_PROGRESS", "EMERGENCY", "OVERDUE").contains(m.getStatus())
+                            || ("SCHEDULED".equals(m.getStatus()) && m.getScheduledDate() != null && m.getScheduledDate().startsWith(today.toString())));
+            if (maintenance) throw new ApiException(HttpStatus.CONFLICT, "Vehicle is blocked for maintenance");
+        }
+        v.setStatus(next);
     }
 
     private static List<Object> identityFields(VehicleEntity v) {

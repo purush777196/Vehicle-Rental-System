@@ -50,6 +50,45 @@ class DriveSphereWorkflowIntegrationTest {
     }
 
     @Test
+    @org.springframework.test.annotation.DirtiesContext
+    void vehicleActivation() throws Exception {
+        String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String customer = "Bearer " + login("aarav.sharma@example.in", "DriveSphere@123");
+        String path = "/api/owners/me/vehicles/";
+        String off = objectMapper.writeValueAsString(Map.of("status", "INACTIVE"));
+        String on = objectMapper.writeValueAsString(Map.of("status", "AVAILABLE"));
+        mockMvc.perform(put(path + "veh-003").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content(off)).andExpect(status().isForbidden());
+        for (String id : java.util.List.of("veh-001", "veh-002")) {
+            mockMvc.perform(put(path + id).header("Authorization", owner)
+                    .contentType(MediaType.APPLICATION_JSON).content(off)).andExpect(status().isConflict());
+        }
+        String url = path + "veh-004";
+        var disabled = mockMvc.perform(put(url).header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content(off)).andExpect(status().isOk()).andReturn();
+        assertEquals("INACTIVE", objectMapper.readTree(disabled.getResponse().getContentAsString()).path("status").asText());
+        var catalog = mockMvc.perform(get("/api/vehicles").header("Authorization", customer)).andExpect(status().isOk()).andReturn();
+        assertFalse(catalog.getResponse().getContentAsString().contains("veh-004"));
+        mockMvc.perform(post("/api/bookings").header("Authorization", customer).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("vehicleId", "veh-004",
+                        "pickupDate", Instant.now().plus(25, ChronoUnit.DAYS).toString(),
+                        "returnDate", Instant.now().plus(26, ChronoUnit.DAYS).toString())))).andExpect(status().isConflict());
+        mockMvc.perform(put(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("insuranceExpiry", "2020-01-01")))).andExpect(status().isOk());
+        mockMvc.perform(put(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(on)).andExpect(status().isConflict());
+        mockMvc.perform(put(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("insuranceExpiry", "2099-01-01")))).andExpect(status().isOk());
+        mockMvc.perform(put(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(on)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/vehicles/veh-004").header("Authorization", customer)).andExpect(status().isOk());
+        mockMvc.perform(put(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("model", "New model")))).andExpect(status().isOk());
+        mockMvc.perform(put(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(on)).andExpect(status().isConflict());
+    }
+
+    @Test
     @org.springframework.transaction.annotation.Transactional
     void vehicleApprovalTracking() throws Exception {
         String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
