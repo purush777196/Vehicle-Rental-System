@@ -25,6 +25,7 @@ export const MaintenanceOverviewPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | MaintenanceStatus>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | MaintenancePriority>('ALL');
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<string[]>([]);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredMaintenance = maintenance.filter((m) => {
@@ -161,6 +162,20 @@ export const MaintenanceOverviewPage: React.FC = () => {
         new Date(a.completedDate || a.scheduledDate).getTime()
     )
     .slice(0, 5);
+  const notifications = filteredMaintenance
+    .filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY' || m.status === 'SCHEDULED')
+    .filter((m) => !dismissedNotificationIds.includes(m.id))
+    .slice(0, 5)
+    .map((m) => ({
+      id: m.id,
+      vehicleLabel: `${m.vehicleName} (${m.registrationNumber})`,
+      description:
+        m.status === 'OVERDUE'
+          ? `Overdue ${m.type.replace(/_/g, ' ')} (due ${m.scheduledDate})`
+          : m.status === 'EMERGENCY'
+            ? `Emergency breakdown report (${m.scheduledDate})`
+            : `Scheduled ${m.type.replace(/_/g, ' ')} on ${m.scheduledDate}`,
+    }));
 
   return (
     <div className="space-y-6">
@@ -614,6 +629,39 @@ export const MaintenanceOverviewPage: React.FC = () => {
                 <span className="text-slate-500 whitespace-nowrap">
                   {m.completedDate || m.scheduledDate}
                 </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Maintenance Notifications</h2>
+          {notifications.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setDismissedNotificationIds((prev) => [...prev, ...notifications.map((n) => n.id)])}
+            >
+              Clear All
+            </Button>
+          )}
+        </div>
+        {notifications.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">No active maintenance notifications.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {notifications.map((n) => (
+              <div key={n.id} className="py-2.5 flex justify-between items-center gap-2">
+                <div>
+                  <p className="font-bold">{n.vehicleLabel}</p>
+                  <p className="text-slate-500">{n.description}</p>
+                </div>
+                <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline whitespace-nowrap">
+                  View Job
+                </Link>
               </div>
             ))}
           </div>
