@@ -44,6 +44,41 @@ class DriveSphereWorkflowIntegrationTest {
     }
 
     @Test
+    void ownerVehicleRegistration() throws Exception {
+        String token = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        Map<String, Object> body = new java.util.HashMap<>(Map.of(
+                "brand", "Toyota", "model", "Hyryder", "registrationNumber", "ka 05-zz 1234",
+                "year", 2024, "category", "SUV", "fuelType", "HYBRID", "transmission", "AUTOMATIC",
+                "seatingCapacity", 5, "pricing", Map.of("dailyRate", 2500)));
+        body.put("ownerId", "own-02");
+        body.put("status", "AVAILABLE");
+        body.put("approvalStatus", "APPROVED");
+        for (var invalid : Map.of("year", "bad", "brand", " ", "model", "", "category", "BAD",
+                "fuelType", "BAD", "transmission", "BAD", "seatingCapacity", 0, "registrationNumber", "----",
+                "pricing", Map.of("dailyRate", -1)).entrySet()) {
+            var bad = new java.util.HashMap<>(body);
+            bad.put(invalid.getKey(), invalid.getValue());
+            mockMvc.perform(post("/api/vehicles").header("Authorization", token)
+                    .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(bad)))
+                    .andExpect(status().isBadRequest());
+        }
+        var created = mockMvc.perform(post("/api/vehicles").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(body)))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode vehicle = objectMapper.readTree(created.getResponse().getContentAsString());
+        assertEquals("own-01", vehicle.path("ownerId").asText());
+        assertEquals("PENDING_APPROVAL", vehicle.path("status").asText());
+        assertEquals("PENDING", vehicle.path("approvalStatus").asText());
+        var fleet = mockMvc.perform(get("/api/owners/own-01/vehicles").header("Authorization", token))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(fleet.getResponse().getContentAsString().contains(vehicle.get("id").asText()));
+        body.put("registrationNumber", "KA05ZZ1234");
+        mockMvc.perform(post("/api/vehicles").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(body)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     @org.springframework.test.context.jdbc.Sql("/db/migration/V5__owner_document_files.sql")
     @org.springframework.test.context.jdbc.Sql(statements = "DROP TABLE owner_document_files", executionPhase = org.springframework.test.context.jdbc.Sql.ExecutionPhase.AFTER_TEST_METHOD)
     void ownerDocuments() throws Exception {

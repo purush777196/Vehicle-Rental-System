@@ -208,10 +208,13 @@ public class VehicleCatalogService {
 
     @Transactional
     public VehicleDto createVehicle(Map<String, Object> payload, UserPrincipal principal) {
-        String reg = String.valueOf(payload.getOrDefault("registrationNumber", "")).trim().toUpperCase();
-        if (reg.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Registration number is required");
-        if (vehicleRepository.existsByRegistrationNumberIgnoreCase(reg)) {
-            throw new ApiException(HttpStatus.CONFLICT, "Vehicle with registration number " + reg + " already exists");
+        String reg = registrationNumber(payload.get("registrationNumber"), null);
+        String brand = requiredText(payload, "brand", 2, 80);
+        String model = requiredText(payload, "model", 1, 80);
+        String name = payload.containsKey("name") ? requiredText(payload, "name", 1, 140) : brand + " " + model;
+        if (name.length() > 140) throw new ApiException(HttpStatus.BAD_REQUEST, "Vehicle name is too long");
+        if (!(payload.get("pricing") instanceof Map<?, ?> pricing) || !pricing.containsKey("dailyRate")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Daily rental price is required");
         }
 
         OwnerProfileEntity owner = identityService.isStaffOrAdmin(principal) && payload.get("ownerId") != null
@@ -226,14 +229,14 @@ public class VehicleCatalogService {
         v.setOwnerId(ownerId);
         v.setOwnerName(ownerName);
         v.setBranchId(String.valueOf(payload.getOrDefault("branchId", "br-blr")));
-        v.setName(String.valueOf(payload.getOrDefault("name", payload.get("brand") + " " + payload.get("model"))));
-        v.setBrand(String.valueOf(payload.getOrDefault("brand", "DriveSphere")));
-        v.setModel(String.valueOf(payload.getOrDefault("model", "Sedan")));
-        v.setYear(Integer.parseInt(String.valueOf(payload.getOrDefault("year", 2025))));
-        v.setCategory(String.valueOf(payload.getOrDefault("category", "CAR")).toUpperCase());
-        v.setFuelType(String.valueOf(payload.getOrDefault("fuelType", "PETROL")).toUpperCase());
-        v.setTransmission(String.valueOf(payload.getOrDefault("transmission", "MANUAL")).toUpperCase());
-        v.setSeatingCapacity(Integer.parseInt(String.valueOf(payload.getOrDefault("seatingCapacity", 5))));
+        v.setName(name);
+        v.setBrand(brand);
+        v.setModel(model);
+        v.setYear(integerField(payload, "year", 1995, LocalDate.now(IST).getYear() + 1));
+        v.setCategory(choice(payload, "category", Set.of("CAR", "BIKE", "SCOOTER", "SUV", "LUXURY", "EV", "ELECTRIC", "VAN", "PICKUP", "COMMERCIAL")));
+        v.setFuelType(choice(payload, "fuelType", Set.of("PETROL", "DIESEL", "ELECTRIC", "HYBRID", "CNG")));
+        v.setTransmission(choice(payload, "transmission", Set.of("MANUAL", "AUTOMATIC", "CVT")));
+        v.setSeatingCapacity(integerField(payload, "seatingCapacity", 1, 20));
         v.setRegistrationNumber(reg);
         v.setRegistrationExpiry(String.valueOf(payload.getOrDefault("registrationExpiry", "2035-12-31")));
         v.setChassisNumber(String.valueOf(payload.getOrDefault("chassisNumber", "CHS" + System.currentTimeMillis())));
@@ -246,7 +249,16 @@ public class VehicleCatalogService {
         v.setImagesJson(jsonHelper.toJson(payload.getOrDefault("images", List.of("/images/car.svg"))));
         v.setFeaturesJson(jsonHelper.toJson(payload.getOrDefault("features", List.of("AC", "ABS", "Airbags"))));
         v.setBlockedDatesJson(jsonHelper.toJson(payload.getOrDefault("blockedDates", List.of())));
-        applyPricingMap(v, payload.get("pricing"));
+        try {
+            applyPricingMap(v, pricing);
+        } catch (NumberFormatException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid rental pricing");
+        }
+        BigDecimal daily = v.getDailyRate();
+        if (daily.signum() <= 0 || daily.stripTrailingZeros().scale() > 2
+                || daily.compareTo(new BigDecimal("416666666.66")) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a positive daily price with at most two decimal places");
+        }
         v.setInsuranceProvider(String.valueOf(payload.getOrDefault("insuranceProvider", "HDFC ERGO General")));
         v.setInsurancePolicyNumber(String.valueOf(payload.getOrDefault("insurancePolicyNumber", "POL-PENDING")));
         v.setInsuranceExpiry(String.valueOf(payload.getOrDefault("insuranceExpiry", "2027-12-31")));
@@ -272,7 +284,7 @@ public class VehicleCatalogService {
         if (patch.containsKey("city")) v.setCity(String.valueOf(patch.get("city")));
         if (patch.containsKey("locationName")) v.setLocationName(String.valueOf(patch.get("locationName")));
         if (patch.containsKey("description")) v.setDescription(String.valueOf(patch.get("description")));
-        if (patch.containsKey("registrationNumber")) v.setRegistrationNumber(String.valueOf(patch.get("registrationNumber")).toUpperCase());
+        if (patch.containsKey("registrationNumber")) v.setRegistrationNumber(registrationNumber(patch.get("registrationNumber"), id));
         if (patch.containsKey("registrationDate")) v.setRegistrationDate(String.valueOf(patch.get("registrationDate")));
         if (patch.containsKey("registrationExpiry")) v.setRegistrationExpiry(String.valueOf(patch.get("registrationExpiry")));
         if (patch.containsKey("registrationState")) v.setRegistrationState(String.valueOf(patch.get("registrationState")));
@@ -322,6 +334,44 @@ public class VehicleCatalogService {
         if (p.containsKey("maxRentalDays")) v.setMaxRentalDays(Integer.parseInt(String.valueOf(p.get("maxRentalDays"))));
         if (p.containsKey("extraKmRate")) v.setExtraKmRate(new BigDecimal(String.valueOf(p.get("extraKmRate"))));
         if (p.containsKey("includedKmPerDay")) v.setIncludedKmPerDay(Integer.parseInt(String.valueOf(p.get("includedKmPerDay"))));
+    }
+
+    private String registrationNumber(Object value, String currentId) {
+        if (!(value instanceof String raw) || !raw.trim().matches("[a-zA-Z0-9 -]{4,32}")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid registration number");
+        }
+        String number = raw.replace(" ", "").replace("-", "").toUpperCase(Locale.ROOT);
+        if (number.length() < 4 || !number.matches(".*[0-9].*") || !number.matches(".*[A-Z].*")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Registration must include letters and digits");
+        }
+        if (vehicleRepository.findIdsByRegistration(number).stream().anyMatch(id -> !id.equals(currentId))) {
+            throw new ApiException(HttpStatus.CONFLICT, "Vehicle with this registration number already exists");
+        }
+        return number;
+    }
+
+    private static String requiredText(Map<String, Object> fields, String key, int min, int max) {
+        if (!(fields.get(key) instanceof String text) || text.isBlank()
+                || text.trim().length() < min || text.trim().length() > max) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid " + key);
+        }
+        return text.trim();
+    }
+
+    private static String choice(Map<String, Object> fields, String key, Set<String> allowed) {
+        String value = requiredText(fields, key, 1, 24).toUpperCase(Locale.ROOT);
+        if (!allowed.contains(value)) throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid " + key);
+        return value;
+    }
+
+    private static int integerField(Map<String, Object> fields, String key, int min, int max) {
+        try {
+            int value = Integer.parseInt(String.valueOf(fields.get(key)));
+            if (value >= min && value <= max) return value;
+        } catch (NumberFormatException ignored) {
+            // Report malformed and out-of-range input consistently.
+        }
+        throw new ApiException(HttpStatus.BAD_REQUEST, key + " must be an integer between " + min + " and " + max);
     }
 
     private void enforceVehicleMutationAccess(VehicleEntity v, UserPrincipal principal) {

@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, CarFront, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
@@ -22,20 +23,25 @@ const currentYear = new Date().getFullYear();
 
 const createVehicleSchema = z.object({
   category: z.enum(['CAR', 'BIKE', 'SCOOTER', 'SUV', 'LUXURY', 'EV', 'VAN', 'PICKUP']),
-  brand: z.string().trim().min(2, 'Brand is required'),
-  model: z.string().trim().min(1, 'Model is required'),
+  brand: z.string().trim().min(2, 'Brand is required').max(80),
+  model: z.string().trim().min(1, 'Model is required').max(80),
   year: z.coerce
     .number()
     .int()
     .min(1995, 'Year must be 1995 or later')
     .max(currentYear + 1, `Year must not exceed ${currentYear + 1}`),
-  registrationNumber: z.string().trim().min(4, 'Registration number is required'),
+  registrationNumber: z.string().trim().min(4, 'Registration number is required').max(32)
+    .regex(/^[a-zA-Z0-9 -]+$/, 'Use letters, digits, spaces or hyphens')
+    .transform(value => value.replace(/[ -]/g, '').toUpperCase())
+    .refine(value => value.length >= 4 && /[A-Z]/.test(value) && /[0-9]/.test(value),
+      'Registration must include letters and digits'),
   fuelType: z.enum(['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']),
   transmission: z.enum(['MANUAL', 'AUTOMATIC', 'CVT']),
   seatingCapacity: z.coerce.number().int().min(1, 'At least 1 seat').max(20, 'Max 20 seats'),
-  location: z.string().trim().min(2, 'Location / city is required'),
-  description: z.string().trim().min(10, 'Description must be at least 10 characters'),
-  dailyRate: z.coerce.number().positive('Rental price must be greater than 0'),
+  location: z.string().trim().max(80),
+  branchId: z.string(),
+  description: z.string().trim(),
+  dailyRate: z.coerce.number().positive('Rental price must be greater than 0').max(416666666.66).multipleOf(0.01),
 });
 
 type CreateVehicleFormValues = z.infer<typeof createVehicleSchema>;
@@ -43,8 +49,9 @@ type CreateVehicleFormValues = z.infer<typeof createVehicleSchema>;
 export const OwnerVehicleCreatePage: React.FC = () => {
   const navigate = useNavigate();
   const owners = useMockRepository((s) => s.owners);
-  const userEmail = useAppStore((s) => s.currentUser?.email);
-  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
+  const branches = useMockRepository((s) => s.branches);
+  const user = useAppStore((s) => s.currentUser);
+  const owner = owners.find(o => o.id === user?.id || o.email.toLowerCase() === user?.email.toLowerCase());
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [createdVehicleName, setCreatedVehicleName] = useState<string | null>(null);
@@ -66,6 +73,7 @@ export const OwnerVehicleCreatePage: React.FC = () => {
       fuelType: 'PETROL',
       transmission: 'MANUAL',
       seatingCapacity: 5,
+      branchId: '',
       location: owner?.city || '',
       description: '',
       dailyRate: 2500,
@@ -84,6 +92,9 @@ export const OwnerVehicleCreatePage: React.FC = () => {
     setCreatedVehicleName(null);
 
     const vehicleName = `${values.brand} ${values.model}`;
+    const branch = branches.find(b => b.id === values.branchId)
+      ?? branches.find(b => b.city === (values.location || owner.city)) ?? branches[0];
+    const city = values.location || branch?.city || owner.city;
     const newVehicle: Vehicle = {
       id: `veh-${Date.now()}`,
       name: vehicleName,
@@ -100,12 +111,12 @@ export const OwnerVehicleCreatePage: React.FC = () => {
       mileageKmpl: 18,
       odometerKm: 0,
       fuelLevelPercent: 100,
-      branchId: 'br-01',
-      city: values.location,
-      locationName: values.location,
+      branchId: branch?.id ?? 'br-blr',
+      city,
+      locationName: city,
       ownerId: owner.id,
       ownerName: owner.name,
-      status: 'AVAILABLE',
+      status: 'PENDING_APPROVAL',
       approvalStatus: 'PENDING',
       rating: 0,
       reviewCount: 0,
@@ -220,7 +231,7 @@ export const OwnerVehicleCreatePage: React.FC = () => {
               {...register('model')}
             />
             <Input
-              label="Year"
+              label="Manufacturing Year"
               type="number"
               error={errors.year?.message}
               {...register('year')}
@@ -285,7 +296,7 @@ export const OwnerVehicleCreatePage: React.FC = () => {
               {...register('location')}
             />
             <Input
-              label="Rental Price (INR / day)"
+              label="Rental Price (INR / day)" step="0.01"
               type="number"
               error={errors.dailyRate?.message}
               {...register('dailyRate')}
@@ -311,6 +322,14 @@ export const OwnerVehicleCreatePage: React.FC = () => {
             )}
           </div>
 
+          <label className="block text-xs font-semibold">
+            Home Branch
+            <select {...register('branchId')} className="mt-1 block w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm">
+              <option value="">Select automatically by city</option>
+              {branches.map(b => <option key={b.id} value={b.id}>{b.city} — {b.name}</option>)}
+            </select>
+          </label>
+          <FileUploadPreview label="RC & Insurance Document Preview" />
           <div className="flex justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
             <Button type="button" variant="outline" onClick={() => reset()} disabled={isSubmitting}>
               Reset
