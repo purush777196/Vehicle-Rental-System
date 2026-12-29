@@ -22,15 +22,21 @@ export const MaintenanceOverviewPage: React.FC = () => {
   const [startDateInput, setStartDateInput] = useState('');
   const [endDateInput, setEndDateInput] = useState('');
   const [appliedRange, setAppliedRange] = useState<{ start: string; end: string } | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const filteredMaintenance = appliedRange
-    ? maintenance.filter((m) => {
-        const dateStr = (m.scheduledDate || '').slice(0, 10);
-        if (appliedRange.start && dateStr < appliedRange.start) return false;
-        if (appliedRange.end && dateStr > appliedRange.end) return false;
-        return true;
-      })
-    : maintenance;
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredMaintenance = maintenance.filter((m) => {
+    if (appliedRange) {
+      const dateStr = (m.scheduledDate || '').slice(0, 10);
+      if (appliedRange.start && dateStr < appliedRange.start) return false;
+      if (appliedRange.end && dateStr > appliedRange.end) return false;
+    }
+    if (normalizedSearch) {
+      const haystack = `${m.vehicleName} ${m.registrationNumber} ${m.notes || ''} ${m.type}`.toLowerCase();
+      if (!haystack.includes(normalizedSearch)) return false;
+    }
+    return true;
+  });
 
   const handleApplyDateFilter = () => {
     if (startDateInput && endDateInput && startDateInput > endDateInput) {
@@ -142,6 +148,19 @@ export const MaintenanceOverviewPage: React.FC = () => {
 
       <Card className="p-4">
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="flex-1">
+            <Input
+              label="Search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search maintenance records..."
+            />
+          </div>
+          {searchQuery.trim() && (
+            <Button type="button" size="md" variant="outline" onClick={() => setSearchQuery('')}>
+              Clear Search
+            </Button>
+          )}
           <Input
             label="Start Date"
             type="date"
@@ -196,15 +215,22 @@ export const MaintenanceOverviewPage: React.FC = () => {
           {filteredMaintenance
             .filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY' || m.priority === 'CRITICAL')
             .slice(0, 5)
-            .map((m) => (
-              <div key={m.id} className="p-3 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/40 dark:bg-red-950/20 flex justify-between items-center text-xs">
-                <div>
-                  <p className="font-bold">{m.vehicleName} ({m.registrationNumber})</p>
-                  <p className="text-slate-500">{m.type.replace(/_/g, ' ')} • Tech: {m.technicianName}</p>
+            .length === 0 ? (
+            <p className="text-xs text-slate-500 py-3 text-center">No matching priority or overdue maintenance records.</p>
+          ) : (
+            filteredMaintenance
+              .filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY' || m.priority === 'CRITICAL')
+              .slice(0, 5)
+              .map((m) => (
+                <div key={m.id} className="p-3 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/40 dark:bg-red-950/20 flex justify-between items-center text-xs">
+                  <div>
+                    <p className="font-bold">{m.vehicleName} ({m.registrationNumber})</p>
+                    <p className="text-slate-500">{m.type.replace(/_/g, ' ')} • Tech: {m.technicianName}</p>
+                  </div>
+                  <StatusBadge status={m.status} />
                 </div>
-                <StatusBadge status={m.status} />
-              </div>
-            ))}
+              ))
+          )}
         </Card>
 
         <Card className="space-y-3">
