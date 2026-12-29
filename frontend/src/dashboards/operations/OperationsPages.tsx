@@ -20,7 +20,7 @@ import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import type { InspectionRecord } from '../../types/domain';
 import { calculateLateFee } from '../../utils/bookingCalculator';
-import { computeOperationsOverviewMetrics, groupPickupsByDate, type PickupScheduleFilter } from '../../utils/operationsMetrics';
+import { computeOperationsOverviewMetrics, groupPickupsByDate, isOverdueReturn, type PickupScheduleFilter } from '../../utils/operationsMetrics';
 import { formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
@@ -600,7 +600,14 @@ export const OperationsReturnsPage: React.FC = () => {
           </Card>
 
           <Card className="lg:col-span-5 space-y-3 text-sm">
-            <h3 className="font-bold text-base">Additional Charge Summary</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-base">Additional Charge Summary</h3>
+              {isOverdueReturn(booking) && (
+                <span className="inline-flex items-center rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 px-2.5 py-0.5 text-xs font-semibold">
+                  Late return
+                </span>
+              )}
+            </div>
             <div className="space-y-2 text-xs">
               <div className="flex justify-between"><span>Scheduled Return</span><span>{formatDateTime(booking.returnDate)}</span></div>
               <div className="flex justify-between"><span>Late Return Fee (1hr grace)</span><span className="font-bold text-[#DC2626]">{formatINR(lateFee)}</span></div>
