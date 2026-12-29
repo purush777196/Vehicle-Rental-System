@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Activity, AlertTriangle, CalendarRange, CheckCircle2, PackageCheck, Plus, Wrench } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { maintenanceService } from '../../services/maintenanceService';
-import type { MaintenancePriority, MaintenanceRecord } from '../../types/domain';
+import type { MaintenancePriority, MaintenanceRecord, MaintenanceStatus } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
 import { Card } from '../../components/ui/Card';
@@ -23,9 +23,11 @@ export const MaintenanceOverviewPage: React.FC = () => {
   const [endDateInput, setEndDateInput] = useState('');
   const [appliedRange, setAppliedRange] = useState<{ start: string; end: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | MaintenanceStatus>('ALL');
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredMaintenance = maintenance.filter((m) => {
+    if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
     if (appliedRange) {
       const dateStr = (m.scheduledDate || '').slice(0, 10);
       if (appliedRange.start && dateStr < appliedRange.start) return false;
@@ -159,6 +161,28 @@ export const MaintenanceOverviewPage: React.FC = () => {
           {searchQuery.trim() && (
             <Button type="button" size="md" variant="outline" onClick={() => setSearchQuery('')}>
               Clear Search
+            </Button>
+          )}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+              Status
+            </label>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'ALL' | MaintenanceStatus)}
+              className="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="SCHEDULED">SCHEDULED</option>
+              <option value="IN_PROGRESS">IN_PROGRESS</option>
+              <option value="OVERDUE">OVERDUE</option>
+              <option value="EMERGENCY">EMERGENCY</option>
+              <option value="COMPLETED">COMPLETED</option>
+            </select>
+          </div>
+          {statusFilter !== 'ALL' && (
+            <Button type="button" size="md" variant="outline" onClick={() => setStatusFilter('ALL')}>
+              Reset Filter
             </Button>
           )}
           <Input
