@@ -552,6 +552,40 @@ export const MaintenanceOverviewPage: React.FC = () => {
           </div>
         )}
       </Card>
+
+      <Card className="space-y-3">
+        <h2 className="text-base font-bold">Quick Actions</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <Link
+            to="/maintenance/jobs"
+            className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
+          >
+            <Wrench className="h-4 w-4 text-[#2563EB]" />
+            View Maintenance Requests
+          </Link>
+          <Link
+            to="/maintenance/jobs"
+            className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
+          >
+            <CalendarRange className="h-4 w-4 text-[#2563EB]" />
+            Schedule Maintenance
+          </Link>
+          <Link
+            to="/maintenance/jobs"
+            className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
+          >
+            <Activity className="h-4 w-4 text-[#2563EB]" />
+            View Technician Assignments
+          </Link>
+          <Link
+            to="/maintenance/jobs"
+            className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
+          >
+            <CheckCircle2 className="h-4 w-4 text-[#2563EB]" />
+            View Service History
+          </Link>
+        </div>
+      </Card>
     </div>
   );
 };
