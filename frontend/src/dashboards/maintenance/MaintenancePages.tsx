@@ -14,6 +14,7 @@ import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Input';
 import { formatINR } from '../../utils/formatters';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { toast } from 'sonner';
 
 export const MaintenanceOverviewPage: React.FC = () => {
@@ -292,6 +293,30 @@ export const MaintenanceOverviewPage: React.FC = () => {
             ))}
           </div>
         )}
+      </Card>
+
+      <Card className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold">Maintenance Analytics</h2>
+            <p className="text-xs text-slate-500">
+              Total Jobs: <strong>{maintenance.length}</strong> • Completed: <strong>{completed}</strong> • Total Expenditure: <strong>{formatINR(totalCost)}</strong>
+            </p>
+          </div>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View All Maintenance
+          </Link>
+        </div>
+        <div className="h-48 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={repairWorkflowCounts}>
+              <XAxis dataKey="status" tick={{ fontSize: 11 }} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+              <Tooltip />
+              <Bar dataKey="count" fill="#2563EB" radius={[6, 6, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       </Card>
     </div>
   );
