@@ -166,10 +166,58 @@ export interface CustomerProfile {
   joinedDate: string;
   totalBookings: number;
   totalSpend: number;
-  loyaltyTier: 'SILVER' | 'GOLD' | 'PLATINUM';
+  loyaltyTier: LoyaltyTier;
   status: 'ACTIVE' | 'SUSPENDED';
   savedPaymentMasks: string[];
   notificationPreferences?: CustomerNotificationPreferences;
+}
+
+export type LoyaltyTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
+export type LoyaltyTransactionType = 'EARNED' | 'REDEEMED' | 'BONUS' | 'EXPIRED';
+
+export interface LoyaltyTransaction {
+  id: string;
+  customerId: string;
+  type: LoyaltyTransactionType;
+  points: number;
+  title: string;
+  description: string;
+  bookingId?: string;
+  bookingRef?: string;
+  rewardId?: string;
+  createdAt: string;
+}
+
+export interface LoyaltyReward {
+  id: string;
+  title: string;
+  description: string;
+  pointsCost: number;
+  discountType: 'FLAT' | 'PERCENT';
+  discountValue: number;
+  maxDiscount: number;
+  minBookingAmount: number;
+  minTier: LoyaltyTier;
+  badge: string;
+  active: boolean;
+}
+
+export interface RedeemedRewardVoucher {
+  id: string;
+  rewardId: string;
+  rewardTitle: string;
+  customerId: string;
+  voucherCode: string;
+  pointsSpent: number;
+  discountType: 'FLAT' | 'PERCENT';
+  discountValue: number;
+  maxDiscount: number;
+  minBookingAmount: number;
+  status: 'AVAILABLE' | 'USED';
+  redeemedAt: string;
+  usedBookingId?: string;
+  usedBookingRef?: string;
+  usedAt?: string;
 }
 
 export interface CustomerNotificationPreferences {
@@ -417,6 +465,7 @@ export interface Booking {
   damageChargeAmount: number;
   totalAmount: number;
   couponCode?: string;
+  rewardVoucherCode?: string;
   cancellationReason?: string;
   cancellationRemarks?: string;
   cancelledAt?: string;

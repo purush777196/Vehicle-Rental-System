@@ -19,8 +19,11 @@ import type {
   FleetTransferRequest,
   InspectionRecord,
   InvoicePaymentStatus,
+  LoyaltyReward,
+  LoyaltyTransaction,
   MaintenanceRecord,
   PaymentTransaction,
+  RedeemedRewardVoucher,
   ReviewCategoryRatings,
   SparePart,
   StaffMember,
@@ -40,10 +43,13 @@ import {
   SEED_CUSTOMERS,
   SEED_FAQS,
   SEED_INSPECTIONS,
+  SEED_LOYALTY_REWARDS,
+  SEED_LOYALTY_TRANSACTIONS,
   SEED_MAINTENANCE,
   SEED_NOTIFICATIONS,
   SEED_OWNERS,
   SEED_PAYMENTS,
+  SEED_REDEEMED_REWARDS,
   SEED_REVIEWS,
   SEED_SPARE_PARTS,
   SEED_STAFF,
@@ -63,6 +69,12 @@ import {
 } from '../utils/bookingCalculator';
 import { formatDateTime, formatINR } from '../utils/formatters';
 import { evaluateCouponEligibility } from '../utils/couponUtils';
+import {
+  calculateEarnedPointsForBooking,
+  computePointsSummary,
+  evaluateRewardVoucherEligibility,
+  validateRewardRedemption,
+} from '../utils/loyaltyRules';
 
 export function computeInvoicePaymentMetrics(
   booking: Booking,
@@ -127,6 +139,9 @@ export interface MockRepositoryState {
   notifications: AppNotification[];
   coupons: Coupon[];
   couponUsages: CouponUsageRecord[];
+  loyaltyRewards: LoyaltyReward[];
+  loyaltyTransactions: LoyaltyTransaction[];
+  redeemedRewards: RedeemedRewardVoucher[];
   transfers: FleetTransferRequest[];
   auditLogs: AuditLog[];
   faqs: FaqItem[];
@@ -260,6 +275,11 @@ export interface MockRepositoryState {
   updateOwner: (id: string, patch: Partial<VehicleOwner>) => void;
   addCoupon: (coupon: Coupon) => void;
   toggleCoupon: (couponId: string) => void;
+  awardBookingLoyaltyPoints: (bookingId: string) => { ok: boolean; pointsAwarded: number; error?: string };
+  redeemLoyaltyReward: (params: {
+    customerId: string;
+    rewardId: string;
+  }) => { ok: boolean; voucher?: RedeemedRewardVoucher; error?: string };
   setCommissionRate: (percent: number) => void;
   addAuditLog: (log: Omit<AuditLog, 'id' | 'timestamp'>) => void;
 }
@@ -281,6 +301,9 @@ const INITIAL_DATA = {
   notifications: SEED_NOTIFICATIONS,
   coupons: SEED_COUPONS,
   couponUsages: SEED_COUPON_USAGES,
+  loyaltyRewards: SEED_LOYALTY_REWARDS,
+  loyaltyTransactions: SEED_LOYALTY_TRANSACTIONS,
+  redeemedRewards: SEED_REDEEMED_REWARDS,
   transfers: SEED_TRANSFERS,
   auditLogs: SEED_AUDIT_LOGS,
   faqs: SEED_FAQS,
@@ -442,9 +465,44 @@ export const useMockRepository = create<MockRepositoryState>()(
           validatedCoupon = couponCheck.coupon;
         }
 
+        let validatedVoucher: RedeemedRewardVoucher | undefined;
+        if (booking.rewardVoucherCode) {
+          const vCode = booking.rewardVoucherCode.trim().toUpperCase();
+          const candidateVoucher = get().redeemedRewards.find(
+            (v) => v.voucherCode.toUpperCase() === vCode && v.customerId === booking.customerId
+          );
+          const subtotalBeforeDiscount =
+            booking.baseAmount + booking.addonsAmount + booking.insuranceAmount;
+          const voucherCheck = evaluateRewardVoucherEligibility(
+            candidateVoucher,
+            booking.customerId,
+            subtotalBeforeDiscount
+          );
+          if (!voucherCheck.eligible || !candidateVoucher) {
+            return {
+              ok: false,
+              error: voucherCheck.error || `Invalid reward voucher ${vCode}.`,
+            };
+          }
+          validatedVoucher = candidateVoucher;
+        }
+
         const nowIso = new Date().toISOString();
         set((state) => ({
           bookings: [booking, ...state.bookings],
+          redeemedRewards: validatedVoucher
+            ? state.redeemedRewards.map((v) =>
+                v.id === validatedVoucher.id
+                  ? {
+                      ...v,
+                      status: 'USED',
+                      usedBookingId: booking.id,
+                      usedBookingRef: booking.referenceCode,
+                      usedAt: nowIso,
+                    }
+                  : v
+              )
+            : state.redeemedRewards,
           coupons: validatedCoupon
             ? state.coupons.map((c) =>
                 c.id === validatedCoupon.id ? { ...c, usageCount: c.usageCount + 1 } : c
@@ -621,8 +679,8 @@ export const useMockRepository = create<MockRepositoryState>()(
           };
         }
         const now = new Date().toISOString();
-        set((state) => ({
-          bookings: state.bookings.map((b) =>
+        set((state) => {
+          const updatedBookings = state.bookings.map((b) =>
             b.id === bookingId
               ? {
                   ...b,
@@ -634,30 +692,75 @@ export const useMockRepository = create<MockRepositoryState>()(
                   timeline: [...b.timeline, { status: nextStatus, timestamp: now, actor, note }],
                 }
               : b
-          ),
-          vehicles: state.vehicles.map((v) => {
-            if (v.id !== booking.vehicleId) return v;
-            if (nextStatus === 'ACTIVE') return { ...v, status: 'RENTED' };
-            if (nextStatus === 'CONFIRMED' || nextStatus === 'READY_FOR_PICKUP') return { ...v, status: 'RESERVED' };
-            if (nextStatus === 'COMPLETED' || nextStatus === 'CANCELLED' || nextStatus === 'REJECTED' || nextStatus === 'NO_SHOW') {
-              return { ...v, status: 'AVAILABLE', totalTrips: nextStatus === 'COMPLETED' ? v.totalTrips + 1 : v.totalTrips };
+          );
+
+          const alreadyAwarded = state.loyaltyTransactions.some(
+            (t) => t.bookingId === bookingId && t.type === 'EARNED'
+          );
+          let nextLoyaltyTxns = state.loyaltyTransactions;
+          let nextCustomers = state.customers;
+
+          if (nextStatus === 'COMPLETED' && !alreadyAwarded) {
+            const customer = state.customers.find((c) => c.id === booking.customerId);
+            const currentSummary = computePointsSummary(
+              state.loyaltyTransactions,
+              booking.customerId
+            );
+            const tierForRate = customer?.loyaltyTier || currentSummary.currentTier;
+            const awardedPts = calculateEarnedPointsForBooking(
+              { status: 'COMPLETED', totalAmount: booking.totalAmount },
+              tierForRate
+            );
+            if (awardedPts > 0) {
+              const newTxn: LoyaltyTransaction = {
+                id: `ltx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                customerId: booking.customerId,
+                type: 'EARNED',
+                points: awardedPts,
+                title: 'Completed Rental Points',
+                description: `Earned ${awardedPts} pts for completed trip ${booking.referenceCode} (${booking.vehicleName})`,
+                bookingId: booking.id,
+                bookingRef: booking.referenceCode,
+                createdAt: now,
+              };
+              nextLoyaltyTxns = [newTxn, ...state.loyaltyTransactions];
+              const nextSummary = computePointsSummary(nextLoyaltyTxns, booking.customerId);
+              nextCustomers = state.customers.map((c) =>
+                c.id === booking.customerId
+                  ? { ...c, loyaltyTier: nextSummary.currentTier }
+                  : c
+              );
             }
-            return v;
-          }),
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              actorName: actor,
-              actorRole: 'STAFF_OR_USER',
-              action: `BOOKING_${nextStatus}`,
-              entityType: 'Booking',
-              entityId: booking.referenceCode,
-              timestamp: now,
-              details: note,
-            },
-            ...state.auditLogs,
-          ],
-        }));
+          }
+
+          return {
+            bookings: updatedBookings,
+            customers: nextCustomers,
+            loyaltyTransactions: nextLoyaltyTxns,
+            vehicles: state.vehicles.map((v) => {
+              if (v.id !== booking.vehicleId) return v;
+              if (nextStatus === 'ACTIVE') return { ...v, status: 'RENTED' };
+              if (nextStatus === 'CONFIRMED' || nextStatus === 'READY_FOR_PICKUP') return { ...v, status: 'RESERVED' };
+              if (nextStatus === 'COMPLETED' || nextStatus === 'CANCELLED' || nextStatus === 'REJECTED' || nextStatus === 'NO_SHOW') {
+                return { ...v, status: 'AVAILABLE', totalTrips: nextStatus === 'COMPLETED' ? v.totalTrips + 1 : v.totalTrips };
+              }
+              return v;
+            }),
+            auditLogs: [
+              {
+                id: `aud-${Date.now()}`,
+                actorName: actor,
+                actorRole: 'STAFF_OR_USER',
+                action: `BOOKING_${nextStatus}`,
+                entityType: 'Booking',
+                entityId: booking.referenceCode,
+                timestamp: now,
+                details: note,
+              },
+              ...state.auditLogs,
+            ],
+          };
+        });
         return { ok: true };
       },
 
@@ -1957,6 +2060,153 @@ export const useMockRepository = create<MockRepositoryState>()(
           coupons: state.coupons.map((c) => (c.id === couponId ? { ...c, active: !c.active } : c)),
         })),
 
+      awardBookingLoyaltyPoints: (bookingId) => {
+        const state = get();
+        const booking = state.bookings.find((b) => b.id === bookingId);
+        if (!booking) {
+          return { ok: false, pointsAwarded: 0, error: 'Booking not found.' };
+        }
+        if (booking.status !== 'COMPLETED') {
+          return {
+            ok: false,
+            pointsAwarded: 0,
+            error: 'Loyalty points can only be awarded for COMPLETED rentals.',
+          };
+        }
+        const alreadyAwarded = state.loyaltyTransactions.some(
+          (t) => t.bookingId === bookingId && t.type === 'EARNED'
+        );
+        if (alreadyAwarded) {
+          return {
+            ok: false,
+            pointsAwarded: 0,
+            error: `Loyalty points have already been awarded for ${booking.referenceCode}.`,
+          };
+        }
+
+        const summary = computePointsSummary(state.loyaltyTransactions, booking.customerId);
+        const pointsAwarded = calculateEarnedPointsForBooking(booking, summary.currentTier);
+        if (pointsAwarded <= 0) {
+          return { ok: false, pointsAwarded: 0, error: 'Booking is not eligible for loyalty points.' };
+        }
+
+        const nowIso = new Date().toISOString();
+        const newTxn: LoyaltyTransaction = {
+          id: `ltx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          customerId: booking.customerId,
+          type: 'EARNED',
+          points: pointsAwarded,
+          title: 'Completed Rental Points',
+          description: `Earned ${pointsAwarded} pts for completed trip ${booking.referenceCode} (${booking.vehicleName})`,
+          bookingId: booking.id,
+          bookingRef: booking.referenceCode,
+          createdAt: nowIso,
+        };
+
+        set((prev) => {
+          const nextTxns = [newTxn, ...prev.loyaltyTransactions];
+          const nextSummary = computePointsSummary(nextTxns, booking.customerId);
+          return {
+            loyaltyTransactions: nextTxns,
+            customers: prev.customers.map((c) =>
+              c.id === booking.customerId ? { ...c, loyaltyTier: nextSummary.currentTier } : c
+            ),
+            notifications: [
+              {
+                id: `notif-${Date.now()}`,
+                title: 'Loyalty Points Credited',
+                message: `You earned +${pointsAwarded} DriveSphere points for completing ${booking.referenceCode}.`,
+                category: 'SYSTEM',
+                targetRole: 'CUSTOMER',
+                customerId: booking.customerId,
+                read: false,
+                createdAt: nowIso,
+                actionPath: '/customer/loyalty',
+              },
+              ...prev.notifications,
+            ],
+          };
+        });
+
+        return { ok: true, pointsAwarded };
+      },
+
+      redeemLoyaltyReward: ({ customerId, rewardId }) => {
+        const state = get();
+        const reward = state.loyaltyRewards.find((r) => r.id === rewardId);
+        const summary = computePointsSummary(state.loyaltyTransactions, customerId);
+        const check = validateRewardRedemption(
+          reward,
+          summary.availablePoints,
+          summary.currentTier
+        );
+        if (!check.ok || !reward) {
+          return { ok: false, error: check.error || 'Reward cannot be redeemed.' };
+        }
+
+        const nowIso = new Date().toISOString();
+        const voucherCode = `RWD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+        const voucher: RedeemedRewardVoucher = {
+          id: `rv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          rewardId: reward.id,
+          rewardTitle: reward.title,
+          customerId,
+          voucherCode,
+          pointsSpent: reward.pointsCost,
+          discountType: reward.discountType,
+          discountValue: reward.discountValue,
+          maxDiscount: reward.maxDiscount,
+          minBookingAmount: reward.minBookingAmount,
+          status: 'AVAILABLE',
+          redeemedAt: nowIso,
+        };
+
+        const txn: LoyaltyTransaction = {
+          id: `ltx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          customerId,
+          type: 'REDEEMED',
+          points: reward.pointsCost,
+          title: `Redeemed ${reward.title}`,
+          description: `Voucher ${voucherCode} issued (${reward.badge})`,
+          rewardId: reward.id,
+          createdAt: nowIso,
+        };
+
+        set((prev) => ({
+          loyaltyTransactions: [txn, ...prev.loyaltyTransactions],
+          redeemedRewards: [voucher, ...prev.redeemedRewards],
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              title: 'Reward Redeemed',
+              message: `Redeemed ${reward.pointsCost} pts for "${reward.title}" (Code: ${voucherCode}).`,
+              category: 'PROMOTION',
+              targetRole: 'CUSTOMER',
+              customerId,
+              read: false,
+              createdAt: nowIso,
+              actionPath: '/customer/loyalty',
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            {
+              id: `aud-${Date.now()}`,
+              actorName: customerId,
+              actorRole: 'CUSTOMER',
+              action: 'LOYALTY_REWARD_REDEEMED',
+              entityType: 'LoyaltyReward',
+              entityId: voucherCode,
+              timestamp: nowIso,
+              details: `${reward.title} (-${reward.pointsCost} pts)`,
+            },
+            ...prev.auditLogs,
+          ],
+        }));
+
+        return { ok: true, voucher };
+      },
+
       setCommissionRate: (percent) => set({ platformCommissionPercent: percent }),
 
       addAuditLog: (log) =>
@@ -1983,6 +2233,9 @@ export const useMockRepository = create<MockRepositoryState>()(
         notifications: state.notifications,
         coupons: state.coupons,
         couponUsages: state.couponUsages,
+        loyaltyRewards: state.loyaltyRewards,
+        loyaltyTransactions: state.loyaltyTransactions,
+        redeemedRewards: state.redeemedRewards,
         transfers: state.transfers,
         auditLogs: state.auditLogs,
         favoriteVehicleIds: state.favoriteVehicleIds,

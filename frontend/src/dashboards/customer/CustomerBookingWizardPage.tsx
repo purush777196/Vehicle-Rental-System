@@ -19,7 +19,8 @@ import { availabilityService, type AvailabilityCheckResult } from '../../service
 import { bookingService } from '../../services/bookingService';
 import { couponService } from '../../services/couponService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
-import type { Booking, Coupon } from '../../types/domain';
+import { evaluateRewardVoucherEligibility } from '../../utils/loyaltyRules';
+import type { Booking, Coupon, RedeemedRewardVoucher } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { BookingConfirmationCard } from '../../components/common/BookingConfirmationCard';
 import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
@@ -64,7 +65,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
-  const { vehicles, branches, customers, coupons, addPayment } = useMockRepository();
+  const { vehicles, branches, customers, coupons, redeemedRewards, addPayment } = useMockRepository();
 
   const todayStart = useMemo(() => startOfDay(new Date()), []);
   const defaultPickup = useMemo(
@@ -112,6 +113,11 @@ export const CustomerBookingWizardPage: React.FC = () => {
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [couponError, setCouponError] = useState('');
   const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [selectedRewardCode, setSelectedRewardCode] = useState(
+    (searchParams.get('reward') || '').toUpperCase()
+  );
+  const [appliedReward, setAppliedReward] = useState<RedeemedRewardVoucher | null>(null);
+  const [rewardError, setRewardError] = useState('');
 
   // Step 4 & 5 state
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'NET_BANKING' | 'CARD_SIMULATED'>('UPI');
@@ -214,6 +220,11 @@ export const CustomerBookingWizardPage: React.FC = () => {
             couponFlatDiscount:
               appliedCoupon?.discountType === 'FLAT' ? appliedCoupon.discountValue : undefined,
             couponMaxDiscount: appliedCoupon?.maxDiscount,
+            rewardDiscountPercent:
+              appliedReward?.discountType === 'PERCENT' ? appliedReward.discountValue : undefined,
+            rewardFlatDiscount:
+              appliedReward?.discountType === 'FLAT' ? appliedReward.discountValue : undefined,
+            rewardMaxDiscount: appliedReward?.maxDiscount,
           })
         : null,
     [
@@ -226,8 +237,56 @@ export const CustomerBookingWizardPage: React.FC = () => {
       additionalDriver,
       insurancePlan,
       appliedCoupon,
+      appliedReward,
     ]
   );
+
+  const availableCustomerRewards = useMemo(() => {
+    const cid = customerProfile?.id || 'cust-01';
+    return redeemedRewards.filter((v) => v.customerId === cid && v.status === 'AVAILABLE');
+  }, [redeemedRewards, customerProfile?.id]);
+
+  const handleApplyReward = (overrideCode?: string) => {
+    const code = (overrideCode ?? selectedRewardCode).trim().toUpperCase();
+    if (!vehicle || !preCouponQuote?.validDates) {
+      setRewardError('Select valid vehicle and dates before applying a loyalty reward.');
+      return;
+    }
+    const candidate = availableCustomerRewards.find((v) => v.voucherCode.toUpperCase() === code);
+    const check = evaluateRewardVoucherEligibility(
+      candidate,
+      customerProfile?.id || 'cust-01',
+      preCouponQuote.subtotal
+    );
+    if (!check.eligible || !candidate) {
+      const msg = check.error || 'Selected loyalty reward is not eligible for this booking.';
+      setRewardError(msg);
+      toast.error(msg);
+      return;
+    }
+    setRewardError('');
+    setSelectedRewardCode(candidate.voucherCode);
+    setAppliedReward(candidate);
+    toast.success(`Loyalty reward ${candidate.voucherCode} applied (-${formatINR(check.discountAmount)})`);
+  };
+
+  const handleRemoveReward = () => {
+    if (!appliedReward) return;
+    const code = appliedReward.voucherCode;
+    setAppliedReward(null);
+    setRewardError('');
+    toast.info(`Reward ${code} removed`);
+  };
+
+  useEffect(() => {
+    if (!appliedReward || !preCouponQuote?.validDates) return;
+    if (preCouponQuote.subtotal < appliedReward.minBookingAmount) {
+      setAppliedReward(null);
+      setRewardError(
+        `Reward ${appliedReward.voucherCode} removed: minimum booking amount ${formatINR(appliedReward.minBookingAmount)} not met.`
+      );
+    }
+  }, [appliedReward, preCouponQuote?.validDates, preCouponQuote?.subtotal]);
 
   useEffect(() => {
     if (!appliedCoupon || !vehicle || !preCouponQuote?.validDates) return;
@@ -536,6 +595,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
         damageChargeAmount: 0,
         totalAmount: quote.totalPayable,
         couponCode: appliedCoupon?.code,
+        rewardVoucherCode: appliedReward?.voucherCode,
         createdAt: new Date().toISOString(),
         otpCode: otp,
         timeline: [
@@ -1066,6 +1126,59 @@ export const CustomerBookingWizardPage: React.FC = () => {
             )}
           </div>
 
+          {/* Loyalty Reward Voucher */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+            <label htmlFor="wizard-reward-select" className="block text-xs font-semibold uppercase text-slate-500">
+              Loyalty Reward Voucher ({availableCustomerRewards.length} available)
+            </label>
+            {availableCustomerRewards.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No redeemed loyalty vouchers available. Visit{' '}
+                <Link to="/customer/loyalty" className="text-[#2563EB] font-semibold hover:underline">
+                  Loyalty & Rewards
+                </Link>{' '}
+                to redeem points.
+              </p>
+            ) : (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  id="wizard-reward-select"
+                  value={selectedRewardCode}
+                  onChange={(e) => {
+                    setSelectedRewardCode(e.target.value);
+                    if (rewardError) setRewardError('');
+                  }}
+                  className="flex-1 sm:max-w-sm h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                >
+                  <option value="">Select a redeemed reward voucher...</option>
+                  {availableCustomerRewards.map((v) => (
+                    <option key={v.id} value={v.voucherCode}>
+                      {v.voucherCode} — {v.rewardTitle} (Min {formatINR(v.minBookingAmount)})
+                    </option>
+                  ))}
+                </select>
+                <Button type="button" size="sm" onClick={() => handleApplyReward()}>
+                  Apply Reward
+                </Button>
+                {appliedReward && (
+                  <Button type="button" size="sm" variant="outline" onClick={handleRemoveReward}>
+                    Remove Reward
+                  </Button>
+                )}
+              </div>
+            )}
+            {rewardError && (
+              <p className="text-xs text-[#DC2626] font-medium" role="alert">
+                {rewardError}
+              </p>
+            )}
+            {appliedReward && (
+              <p className="text-xs text-[#16A34A] font-semibold" data-testid="applied-reward-banner">
+                Reward {appliedReward.voucherCode} applied ({appliedReward.rewardTitle})
+              </p>
+            )}
+          </div>
+
           <BookingPriceSummary
             title="Updated Price Breakdown"
             quote={quote}
@@ -1074,7 +1187,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
             selectedAddonIds={selectedAddons}
             addonQuantities={addonQuantities}
             additionalDriver={additionalDriver}
-            couponCode={appliedCoupon?.code}
+            couponCode={[appliedCoupon?.code, appliedReward?.voucherCode].filter(Boolean).join(' + ') || undefined}
           />
 
           <div className="flex justify-between">
@@ -1270,7 +1383,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
             selectedAddonIds={selectedAddons}
             addonQuantities={addonQuantities}
             additionalDriver={additionalDriver}
-            couponCode={appliedCoupon?.code}
+            couponCode={[appliedCoupon?.code, appliedReward?.voucherCode].filter(Boolean).join(' + ') || undefined}
             className="lg:col-span-5 h-fit"
           />
         </div>
