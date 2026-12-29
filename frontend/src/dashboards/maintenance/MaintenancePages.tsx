@@ -27,6 +27,16 @@ export const MaintenanceOverviewPage: React.FC = () => {
     .filter((m) => m.status === 'SCHEDULED')
     .sort((a, b) => new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime())
     .slice(0, 3);
+  const technicianAssignments = Object.entries(
+    maintenance
+      .filter((m) => m.status !== 'COMPLETED' && m.technicianName)
+      .reduce<Record<string, number>>((acc, m) => {
+        acc[m.technicianName] = (acc[m.technicianName] || 0) + 1;
+        return acc;
+      }, {})
+  )
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
   const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
 
   return (
@@ -102,6 +112,29 @@ export const MaintenanceOverviewPage: React.FC = () => {
                   <p className="text-slate-500">Scheduled: {m.scheduledDate}</p>
                 </div>
                 <StatusBadge status={m.status} />
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Technician Assignment</h2>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            Manage Jobs
+          </Link>
+        </div>
+        {technicianAssignments.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">No active technician assignments.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {technicianAssignments.map((tech) => (
+              <div key={tech.name} className="py-2.5 flex justify-between items-center">
+                <p className="font-bold">{tech.name}</p>
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  {tech.count} {tech.count === 1 ? 'assigned job' : 'assigned jobs'}
+                </span>
               </div>
             ))}
           </div>
