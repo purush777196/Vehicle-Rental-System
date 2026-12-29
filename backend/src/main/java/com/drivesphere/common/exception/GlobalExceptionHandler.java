@@ -47,6 +47,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Constraint violation", request.getRequestURI(), fieldErrors);
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleOversizedUpload(HttpServletRequest request) {
+        return build(HttpStatus.PAYLOAD_TOO_LARGE, "Upload exceeds the allowed size", request.getRequestURI(), Map.of());
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiErrorResponse> handleUnreadableBody(HttpMessageNotReadableException ex, HttpServletRequest request) {
         return build(HttpStatus.BAD_REQUEST, "Malformed request body", request.getRequestURI(), Map.of());

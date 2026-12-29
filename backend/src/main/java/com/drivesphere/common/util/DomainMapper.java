@@ -96,7 +96,6 @@ public class DomainMapper {
     }
 
     public VehicleOwnerDto toOwnerDto(OwnerProfileEntity o) {
-        List<Map<String, Object>> docs = jsonHelper.readValue(o.getDocumentsJson(), new TypeReference<>() {}, Collections.emptyList());
         Map<String, Object> onboarding = jsonHelper.readValue(o.getOnboardingJson(), new TypeReference<>() {}, null);
         return new VehicleOwnerDto(
                 o.getId(), o.getName(), o.getEmail(), o.getPhone(), o.getBusinessName(),
@@ -104,7 +103,7 @@ public class DomainMapper {
                 o.getBankAccountLast4(), o.getBusinessAddress(), o.getCity(), o.getState(),
                 o.getPinCode(), o.getVerificationStatus(), o.getVerificationRejectionReason(),
                 o.getJoinedDate(), o.getTotalVehicles(), o.getTotalEarnings(), o.getPendingPayout(),
-                o.getRating(), o.getAcceptanceRate(), docs, onboarding
+                o.getRating(), o.getAcceptanceRate(), List.of(), onboarding
         );
     }
 

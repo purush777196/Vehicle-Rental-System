@@ -15,6 +15,8 @@ import com.drivesphere.vehicle.repository.VehicleRepository;
 import com.drivesphere.vehicle.service.VehicleCatalogService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -29,6 +31,9 @@ import java.util.*;
 @RequestMapping("/api/owners")
 public class OwnerController {
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+    private final JdbcTemplate jdbc;
     private final IdentityService identityService;
     private final OwnerProfileRepository ownerRepo;
     private final VehicleRepository vehicleRepo;
@@ -37,6 +42,7 @@ public class OwnerController {
     private final JsonHelper jsonHelper;
 
     public OwnerController(
+            JdbcTemplate jdbc,
             IdentityService identityService,
             OwnerProfileRepository ownerRepo,
             VehicleRepository vehicleRepo,
@@ -44,6 +50,7 @@ public class OwnerController {
             DomainMapper mapper,
             JsonHelper jsonHelper
     ) {
+        this.jdbc = jdbc;
         this.identityService = identityService;
         this.ownerRepo = ownerRepo;
         this.vehicleRepo = vehicleRepo;
@@ -295,94 +302,111 @@ public class OwnerController {
             @PathVariable(required = false) String ownerId
     ) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
+        return getDocumentsFor(owner);
+    }
+
+    private List<Map<String, Object>> getDocumentsFor(OwnerProfileEntity owner) {
         return jsonHelper.readValue(owner.getDocumentsJson(), new TypeReference<>() {}, List.of());
     }
 
-    @PostMapping(value = "/{ownerId}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = {"/{ownerId}/documents", "/{ownerId}/documents/{replaceDocId}"},
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAnyRole('VEHICLE_OWNER', 'SUPER_ADMIN')")
     @Transactional
     public Map<String, Object> uploadDocument(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable String ownerId,
+            @PathVariable(required = false) String replaceDocId,
             @RequestParam String category,
             @RequestParam String documentType,
             @RequestPart MultipartFile file
-    ) {
+    ) throws java.io.IOException {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
-        if (file.getSize() > 5L * 1024L * 1024L) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Document exceeds 5 MB limit");
+        byte[] bytes = OwnerDocumentValidator.validate(category, documentType, file);
+        List<Map<String, Object>> docs = lockDocuments(owner);
+        String id = replaceDocId == null ? "odoc-" + UUID.randomUUID() : replaceDocId;
+        if (replaceDocId != null) {
+            if (!docs.removeIf(doc -> id.equals(doc.get("id")))) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Document not found");
+            }
+            deleteContent(owner.getId(), id);
         }
-        List<Map<String, Object>> docs = new ArrayList<>(
-                jsonHelper.readValue(owner.getDocumentsJson(), new TypeReference<List<Map<String, Object>>>() {}, List.of())
-        );
-        Map<String, Object> doc = new LinkedHashMap<>();
-        doc.put("id", "odoc-" + UUID.randomUUID().toString().substring(0, 8));
-        doc.put("category", category);
-        doc.put("documentType", documentType);
-        doc.put("fileName", file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf");
-        doc.put("fileSize", file.getSize());
-        doc.put("fileSizeBytes", file.getSize());
-        doc.put("mimeType", file.getContentType() != null ? file.getContentType() : "application/pdf");
-        doc.put("status", "PENDING");
-        doc.put("uploadedAt", Instant.now().toString());
+        jdbc.update("INSERT INTO owner_document_files (owner_id, document_id, content) VALUES (?, ?, ?)",
+                owner.getId(), id, bytes);
+        Map<String, Object> doc = Map.of(
+                "id", id, "category", category, "documentType", documentType,
+                "fileName", file.getOriginalFilename(), "fileSize", bytes.length,
+                "fileSizeBytes", bytes.length, "mimeType", file.getContentType(),
+                "status", "PENDING", "uploadedAt", Instant.now().toString());
         docs.add(0, doc);
         owner.setDocumentsJson(jsonHelper.toJson(docs));
+        owner.setVerificationRejectionReason(null);
         owner.setVerificationStatus("PENDING");
         ownerRepo.save(owner);
         return doc;
     }
 
-    @PostMapping(value = "/{ownerId}/documents/{replaceDocId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @GetMapping("/{ownerId}/documents/{docId}")
     @PreAuthorize("hasAnyRole('VEHICLE_OWNER', 'SUPER_ADMIN')")
-    @Transactional
-    public Map<String, Object> replaceDocument(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable String ownerId,
-            @PathVariable String replaceDocId,
-            @RequestParam String category,
-            @RequestParam String documentType,
-            @RequestPart MultipartFile file
-    ) {
+    public ResponseEntity<byte[]> downloadDocument(@AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String ownerId, @PathVariable String docId) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
-        if (file.getSize() > 5L * 1024L * 1024L) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Document exceeds 5 MB limit");
-        }
-        List<Map<String, Object>> docs = new ArrayList<>(
-                jsonHelper.readValue(owner.getDocumentsJson(), new TypeReference<List<Map<String, Object>>>() {}, List.of())
-        );
-        Map<String, Object> doc = new LinkedHashMap<>();
-        doc.put("id", replaceDocId);
-        doc.put("category", category);
-        doc.put("documentType", documentType);
-        doc.put("fileName", file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf");
-        doc.put("fileSize", file.getSize());
-        doc.put("fileSizeBytes", file.getSize());
-        doc.put("mimeType", file.getContentType() != null ? file.getContentType() : "application/pdf");
-        doc.put("status", "PENDING");
-        doc.put("uploadedAt", Instant.now().toString());
-
-        List<Map<String, Object>> updated = docs.stream()
-                .map(d -> replaceDocId.equals(String.valueOf(d.get("id"))) ? doc : d)
-                .toList();
-        owner.setDocumentsJson(jsonHelper.toJson(updated));
-        owner.setVerificationStatus("PENDING");
-        ownerRepo.save(owner);
-        return doc;
+        byte[] content = jdbc.query("SELECT content FROM owner_document_files WHERE owner_id = ? AND document_id = ?",
+                rs -> rs.next() ? rs.getBytes(1) : null, owner.getId(), docId);
+        if (content == null) throw new ApiException(HttpStatus.NOT_FOUND, "Document file not found");
+        return ResponseEntity.ok().header("Cache-Control", "private, no-store")
+                .header("Content-Disposition", "attachment")
+                .contentType(MediaType.APPLICATION_OCTET_STREAM).body(content);
     }
 
     @DeleteMapping("/{ownerId}/documents/{docId}")
     @PreAuthorize("hasAnyRole('VEHICLE_OWNER', 'SUPER_ADMIN')")
     @Transactional
-    public void removeDocument(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable String ownerId,
-            @PathVariable String docId
-    ) {
+    public void removeDocument(@AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String ownerId, @PathVariable String docId) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
-        List<Map<String, Object>> docs = jsonHelper.readValue(owner.getDocumentsJson(), new TypeReference<List<Map<String, Object>>>() {}, List.of())
-                .stream().filter(d -> !docId.equals(String.valueOf(d.get("id")))).toList();
+        List<Map<String, Object>> docs = lockDocuments(owner);
+        if (!docs.removeIf(doc -> docId.equals(doc.get("id")))) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Document not found");
+        }
+        deleteContent(owner.getId(), docId);
         owner.setDocumentsJson(jsonHelper.toJson(docs));
+        owner.setVerificationRejectionReason(null);
+        owner.setVerificationStatus("PENDING");
         ownerRepo.save(owner);
+    }
+
+    // The whole list is stored in one column. Serialize edits and read the latest version.
+    private List<Map<String, Object>> lockDocuments(OwnerProfileEntity owner) {
+        entityManager.refresh(owner, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        return new ArrayList<>(getDocumentsFor(owner));
+    }
+
+    @PatchMapping("/{ownerId}/documents/{docId}/verification")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Transactional
+    public Map<String, Object> reviewDocument(@AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String ownerId, @PathVariable String docId, @RequestBody Map<String, String> review) {
+        OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
+        List<Map<String, Object>> docs = lockDocuments(owner);
+        Map<String, Object> doc = docs.stream().filter(d -> docId.equals(d.get("id"))).findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Document not found"));
+        String status = review.get("status");
+        if (!"APPROVED".equals(status) && !"REJECTED".equals(status)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Expected APPROVED or REJECTED");
+        }
+        if (review.get("uploadedAt") == null || !review.get("uploadedAt").equals(doc.get("uploadedAt"))) {
+            throw new ApiException(HttpStatus.CONFLICT, "Reload the current document before reviewing");
+        }
+        doc.put("status", status);
+        doc.remove("rejectionReason");
+        if ("REJECTED".equals(status)) doc.put("rejectionReason", review.get("reason"));
+        owner.setDocumentsJson(jsonHelper.toJson(docs));
+        return doc;
+    }
+
+    private void deleteContent(String ownerId, String id) {
+        jdbc.update("DELETE FROM owner_document_files WHERE owner_id = ? AND document_id = ?", ownerId, id);
     }
 
     @GetMapping("/{ownerId}/vehicles")

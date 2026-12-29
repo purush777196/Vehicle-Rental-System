@@ -207,11 +207,14 @@ export const ownerService = {
     };
 
     const existing = owner.documents ?? [];
+    if (payload.replaceDocId && !existing.some((doc) => doc.id === payload.replaceDocId)) {
+      throw new Error('Document not found');
+    }
     const nextDocs = payload.replaceDocId
       ? existing.map((d) => (d.id === payload.replaceDocId ? record : d))
       : [record, ...existing];
 
-    repo.updateOwner(ownerId, { documents: nextDocs });
+    repo.updateOwner(ownerId, { documents: nextDocs, verificationStatus: 'PENDING' });
     return record;
   },
 
@@ -225,7 +228,7 @@ export const ownerService = {
     const owner = repo.owners.find((o) => o.id === ownerId);
     if (!owner) throw new Error('Owner not found');
     const nextDocs = (owner.documents ?? []).filter((d) => d.id !== docId);
-    repo.updateOwner(ownerId, { documents: nextDocs });
+    repo.updateOwner(ownerId, { documents: nextDocs, verificationStatus: 'PENDING' });
   },
 
   async getOwnerVerificationStatus(ownerId?: string): Promise<VehicleOwner | null> {

@@ -6,6 +6,11 @@ import { OwnerDocumentsPage } from '../dashboards/owner/OwnerDocumentsPage';
 import { useMockRepository } from '../mocks/mockRepository';
 import { useAppStore } from '../store/appStore';
 
+vi.hoisted(() => {
+  vi.stubEnv('VITE_USE_MOCK_API', 'true');
+  vi.stubEnv('VITE_ENABLE_DEMO_MODE', 'true');
+});
+
 describe('OwnerDocumentsPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -103,5 +108,11 @@ describe('OwnerDocumentsPage', () => {
     expect(await screen.findByText('APPROVED')).toBeInTheDocument();
     expect(screen.getByText('REJECTED')).toBeInTheDocument();
     expect(screen.getByText(/image is unreadable/i)).toBeInTheDocument();
+
+    await userEvent.setup().upload(screen.getByLabelText('Replace pan-verified.jpg'),
+      new File(['updated'], 'new-pan.jpg', { type: 'image/jpeg' }));
+    expect(await screen.findByText(/new-pan.jpg/)).toBeInTheDocument();
+    expect(screen.queryByText('APPROVED')).not.toBeInTheDocument();
+    expect(screen.getByText('PENDING')).toBeInTheDocument();
   });
 });

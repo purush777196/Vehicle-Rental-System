@@ -19,8 +19,6 @@ import type { OwnerDocumentCategory, OwnerDocumentRecord } from '../../types/dom
 import { formatDate } from '../../utils/formatters';
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
-const ALLOWED_EXTENSIONS = /\.(pdf|jpe?g|png)$/i;
 
 const IDENTITY_DOC_TYPES = [
   'PAN Card',
@@ -38,10 +36,13 @@ const BUSINESS_DOC_TYPES = [
 
 function validateDocumentFile(file: File): string | null {
   const validType =
-    ALLOWED_MIME_TYPES.has(file.type) || ALLOWED_EXTENSIONS.test(file.name);
+    (file.type === 'application/pdf' && /\.pdf$/i.test(file.name)) ||
+    (file.type === 'image/jpeg' && /\.jpe?g$/i.test(file.name)) ||
+    (file.type === 'image/png' && /\.png$/i.test(file.name));
   if (!validType) {
     return 'Only PDF, JPG, and PNG files are allowed.';
   }
+  if (!file.size) return 'The selected file is empty.';
   if (file.size > MAX_FILE_SIZE_BYTES) {
     return 'File size must not exceed 5 MB.';
   }
@@ -186,6 +187,7 @@ export const OwnerDocumentsPage: React.FC = () => {
               type="file"
               accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
               className="hidden"
+              disabled={busyId !== null}
               data-testid={`upload-${category.toLowerCase()}`}
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -231,9 +233,11 @@ export const OwnerDocumentsPage: React.FC = () => {
               <div className="flex items-center gap-2 shrink-0">
                 <label className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer">
                   <RefreshCw className="h-3.5 w-3.5" />
-                  Replace
+                  {busyId === doc.id ? 'Updating...' : 'Replace'}
                   <input
                     type="file"
+                    aria-label={`Replace ${doc.fileName}`}
+                    disabled={busyId !== null}
                     accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                     className="hidden"
                     onChange={(e) => {
@@ -247,7 +251,7 @@ export const OwnerDocumentsPage: React.FC = () => {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={busyId === doc.id}
+                  disabled={busyId !== null}
                   onClick={() => void handleRemove(doc.id)}
                   aria-label={`Remove ${doc.fileName}`}
                 >
@@ -295,7 +299,7 @@ export const OwnerDocumentsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Owner Documents"
-        subtitle="Upload identity and business ownership documents (PDF, JPG, PNG • max 5 MB)."
+        subtitle="Upload identity and business ownership documents (PDF, JPG, PNG • max 5 MB). Replacements require verification again."
       />
 
       {validationError && (
