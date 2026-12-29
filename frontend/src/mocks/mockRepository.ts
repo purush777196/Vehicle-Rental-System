@@ -10,6 +10,7 @@ import type {
   BookingStatus,
   Branch,
   Coupon,
+  CouponUsageRecord,
   CustomerInvoice,
   CustomerNotificationPreferences,
   CustomerProfile,
@@ -35,6 +36,7 @@ import {
   SEED_BOOKINGS,
   SEED_BRANCHES,
   SEED_COUPONS,
+  SEED_COUPON_USAGES,
   SEED_CUSTOMERS,
   SEED_FAQS,
   SEED_INSPECTIONS,
@@ -60,6 +62,7 @@ import {
   validateBookingDates,
 } from '../utils/bookingCalculator';
 import { formatDateTime, formatINR } from '../utils/formatters';
+import { evaluateCouponEligibility } from '../utils/couponUtils';
 
 export function computeInvoicePaymentMetrics(
   booking: Booking,
@@ -123,6 +126,7 @@ export interface MockRepositoryState {
   reviews: VehicleReview[];
   notifications: AppNotification[];
   coupons: Coupon[];
+  couponUsages: CouponUsageRecord[];
   transfers: FleetTransferRequest[];
   auditLogs: AuditLog[];
   faqs: FaqItem[];
@@ -276,6 +280,7 @@ const INITIAL_DATA = {
   reviews: SEED_REVIEWS,
   notifications: SEED_NOTIFICATIONS,
   coupons: SEED_COUPONS,
+  couponUsages: SEED_COUPON_USAGES,
   transfers: SEED_TRANSFERS,
   auditLogs: SEED_AUDIT_LOGS,
   faqs: SEED_FAQS,
@@ -411,8 +416,57 @@ export const useMockRepository = create<MockRepositoryState>()(
             error: `Vehicle has an overlapping reservation (${check.conflictRef}). Server-side concurrency lock required in production.`,
           };
         }
+
+        let validatedCoupon: Coupon | undefined;
+        if (booking.couponCode) {
+          const codeUpper = booking.couponCode.trim().toUpperCase();
+          const candidate = get().coupons.find((c) => c.code.toUpperCase() === codeUpper);
+          const subtotalBeforeDiscount =
+            booking.baseAmount + booking.addonsAmount + booking.insuranceAmount;
+          const couponCheck = evaluateCouponEligibility(
+            candidate,
+            {
+              code: codeUpper,
+              customerId: booking.customerId,
+              subtotalBeforeDiscount,
+              vehicleCategory: booking.vehicleCategory,
+            },
+            get().couponUsages
+          );
+          if (!couponCheck.valid || !couponCheck.coupon) {
+            return {
+              ok: false,
+              error: couponCheck.error || `Invalid coupon ${codeUpper}.`,
+            };
+          }
+          validatedCoupon = couponCheck.coupon;
+        }
+
+        const nowIso = new Date().toISOString();
         set((state) => ({
           bookings: [booking, ...state.bookings],
+          coupons: validatedCoupon
+            ? state.coupons.map((c) =>
+                c.id === validatedCoupon.id ? { ...c, usageCount: c.usageCount + 1 } : c
+              )
+            : state.coupons,
+          couponUsages: validatedCoupon
+            ? [
+                {
+                  id: `cpn-use-${Date.now()}`,
+                  couponId: validatedCoupon.id,
+                  couponCode: validatedCoupon.code,
+                  customerId: booking.customerId,
+                  bookingId: booking.id,
+                  bookingRef: booking.referenceCode,
+                  discountAmount: booking.discountAmount,
+                  originalAmount: booking.totalAmount + booking.discountAmount,
+                  finalAmount: booking.totalAmount,
+                  usedAt: nowIso,
+                },
+                ...state.couponUsages,
+              ]
+            : state.couponUsages,
           customers: state.customers.map((c) =>
             c.id === booking.customerId
               ? {
@@ -1928,6 +1982,7 @@ export const useMockRepository = create<MockRepositoryState>()(
         reviews: state.reviews,
         notifications: state.notifications,
         coupons: state.coupons,
+        couponUsages: state.couponUsages,
         transfers: state.transfers,
         auditLogs: state.auditLogs,
         favoriteVehicleIds: state.favoriteVehicleIds,

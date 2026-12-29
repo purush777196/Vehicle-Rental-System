@@ -152,6 +152,7 @@ export interface PriceCalculationInput {
   insurancePlan: 'BASIC' | 'STANDARD' | 'ZERO_DEP';
   couponDiscountPercent?: number;
   couponFlatDiscount?: number;
+  couponMaxDiscount?: number;
 }
 
 export interface PriceCalculationResult {
@@ -297,8 +298,13 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
   const vehicleDiscountPct = Math.max(0, Math.min(100, input.vehicle.pricing.discountPercent || 0));
   const vehicleDiscount = clampNonNegative((baseAmount * vehicleDiscountPct) / 100);
   const couponPercent = Math.max(0, Math.min(100, input.couponDiscountPercent || 0));
-  const couponPercentDiscount = couponPercent ? clampNonNegative((subtotal * couponPercent) / 100) : 0;
-  const couponFlat = Math.max(0, input.couponFlatDiscount ?? 0);
+  const rawPercentDiscount = couponPercent ? clampNonNegative((subtotal * couponPercent) / 100) : 0;
+  const maxCouponCap =
+    typeof input.couponMaxDiscount === 'number' && input.couponMaxDiscount > 0
+      ? input.couponMaxDiscount
+      : Infinity;
+  const couponPercentDiscount = Math.min(rawPercentDiscount, maxCouponCap);
+  const couponFlat = Math.min(Math.max(0, input.couponFlatDiscount ?? 0), maxCouponCap);
 
   const rawDiscount = vehicleDiscount + couponPercentDiscount + couponFlat;
   const discountAmount = clampNonNegative(Math.min(subtotal * 0.5, rawDiscount));

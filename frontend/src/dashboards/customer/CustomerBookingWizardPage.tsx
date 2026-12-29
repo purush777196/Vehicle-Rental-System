@@ -17,8 +17,9 @@ import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
 import { bookingService } from '../../services/bookingService';
+import { couponService } from '../../services/couponService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
-import type { Booking } from '../../types/domain';
+import type { Booking, Coupon } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { BookingConfirmationCard } from '../../components/common/BookingConfirmationCard';
 import { BookingPriceSummary } from '../../components/common/BookingPriceSummary';
@@ -107,7 +108,10 @@ export const CustomerBookingWizardPage: React.FC = () => {
   const [selectedAddons, setSelectedAddons] = useState<string[]>(['gps']);
   const [addonQuantities, setAddonQuantities] = useState<Record<string, number>>({ gps: 1 });
   const [insurancePlan, setInsurancePlan] = useState<'BASIC' | 'STANDARD' | 'ZERO_DEP'>('STANDARD');
-  const [couponCode, setCouponCode] = useState('');
+  const [couponCode, setCouponCode] = useState((searchParams.get('coupon') || '').toUpperCase());
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [couponError, setCouponError] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
   // Step 4 & 5 state
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'NET_BANKING' | 'CARD_SIMULATED'>('UPI');
@@ -167,8 +171,30 @@ export const CustomerBookingWizardPage: React.FC = () => {
     [insurancePlan]
   );
 
-  const matchedCoupon = coupons.find(
-    (c) => c.active && c.code.toUpperCase() === couponCode.trim().toUpperCase()
+  const preCouponQuote = useMemo(
+    () =>
+      vehicle
+        ? calculateBookingPrice({
+            vehicle,
+            pickupDate,
+            returnDate,
+            durationType,
+            selectedAddonIds: selectedAddons,
+            addonQuantities,
+            additionalDriver,
+            insurancePlan,
+          })
+        : null,
+    [
+      vehicle,
+      pickupDate,
+      returnDate,
+      durationType,
+      selectedAddons,
+      addonQuantities,
+      additionalDriver,
+      insurancePlan,
+    ]
   );
 
   const localQuote = useMemo(
@@ -184,9 +210,10 @@ export const CustomerBookingWizardPage: React.FC = () => {
             additionalDriver,
             insurancePlan,
             couponDiscountPercent:
-              matchedCoupon?.discountType === 'PERCENT' ? matchedCoupon.discountValue : undefined,
+              appliedCoupon?.discountType === 'PERCENT' ? appliedCoupon.discountValue : undefined,
             couponFlatDiscount:
-              matchedCoupon?.discountType === 'FLAT' ? matchedCoupon.discountValue : undefined,
+              appliedCoupon?.discountType === 'FLAT' ? appliedCoupon.discountValue : undefined,
+            couponMaxDiscount: appliedCoupon?.maxDiscount,
           })
         : null,
     [
@@ -198,9 +225,80 @@ export const CustomerBookingWizardPage: React.FC = () => {
       addonQuantities,
       additionalDriver,
       insurancePlan,
-      matchedCoupon,
+      appliedCoupon,
     ]
   );
+
+  useEffect(() => {
+    if (!appliedCoupon || !vehicle || !preCouponQuote?.validDates) return;
+    const categoryMismatch =
+      appliedCoupon.eligibleCategories &&
+      appliedCoupon.eligibleCategories.length > 0 &&
+      !appliedCoupon.eligibleCategories.includes(vehicle.category);
+    const minOrderUnmet = preCouponQuote.subtotal < appliedCoupon.minOrderAmount;
+    if (categoryMismatch || minOrderUnmet) {
+      setAppliedCoupon(null);
+      setCouponError(
+        categoryMismatch
+          ? `Coupon ${appliedCoupon.code} removed: valid only for ${appliedCoupon.eligibleCategories?.join(', ')} vehicles.`
+          : `Coupon ${appliedCoupon.code} removed: minimum booking amount ${formatINR(appliedCoupon.minOrderAmount)} not met.`
+      );
+    }
+  }, [appliedCoupon, vehicle, preCouponQuote?.validDates, preCouponQuote?.subtotal]);
+
+  const handleApplyCoupon = async (overrideCode?: string) => {
+    const codeToTest = (overrideCode ?? couponCode).trim().toUpperCase();
+    if (!vehicle || !preCouponQuote?.validDates) {
+      setCouponError('Select valid vehicle and rental dates before applying a coupon.');
+      return;
+    }
+    setCouponError('');
+    setApplyingCoupon(true);
+    try {
+      const res = await couponService.validateCoupon({
+        code: codeToTest,
+        customerId: customerProfile?.id,
+        subtotalBeforeDiscount: preCouponQuote.subtotal,
+        vehicleCategory: vehicle.category,
+        currentlyAppliedCode: appliedCoupon?.code,
+      });
+      if (!res.valid || !res.coupon) {
+        const msg = res.error || 'Invalid coupon code.';
+        setCouponError(msg);
+        toast.error(msg);
+        return;
+      }
+      setCouponCode(res.coupon.code);
+      setAppliedCoupon(res.coupon);
+      toast.success(`Coupon ${res.coupon.code} applied! Saved ${formatINR(res.discountAmount)}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to validate coupon.';
+      setCouponError(msg);
+      toast.error(msg);
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    if (!appliedCoupon) return;
+    const removedCode = appliedCoupon.code;
+    setAppliedCoupon(null);
+    setCouponCode('');
+    setCouponError('');
+    toast.info(`Coupon ${removedCode} removed`);
+  };
+
+  const activeOffersForVehicle = useMemo(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    return coupons.filter(
+      (c) =>
+        c.active &&
+        c.validUntil >= todayKey &&
+        c.usageCount < c.usageLimit &&
+        (!vehicle || !c.eligibleCategories?.length || c.eligibleCategories.includes(vehicle.category))
+    );
+  }, [coupons, vehicle]);
 
   const [serverQuote, setServerQuote] = useState<typeof localQuote>(null);
 
@@ -221,9 +319,10 @@ export const CustomerBookingWizardPage: React.FC = () => {
         additionalDriver,
         insurancePlan,
         couponDiscountPercent:
-          matchedCoupon?.discountType === 'PERCENT' ? matchedCoupon.discountValue : undefined,
+          appliedCoupon?.discountType === 'PERCENT' ? appliedCoupon.discountValue : undefined,
         couponFlatDiscount:
-          matchedCoupon?.discountType === 'FLAT' ? matchedCoupon.discountValue : undefined,
+          appliedCoupon?.discountType === 'FLAT' ? appliedCoupon.discountValue : undefined,
+        couponMaxDiscount: appliedCoupon?.maxDiscount,
       })
       .then((res) => {
         if (active) setServerQuote(res);
@@ -243,7 +342,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
     addonQuantities,
     additionalDriver,
     insurancePlan,
-    matchedCoupon,
+    appliedCoupon,
     localQuote?.validDates,
   ]);
 
@@ -436,7 +535,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
         lateFeeAmount: 0,
         damageChargeAmount: 0,
         totalAmount: quote.totalPayable,
-        couponCode: matchedCoupon?.code,
+        couponCode: appliedCoupon?.code,
         createdAt: new Date().toISOString(),
         otpCode: otp,
         timeline: [
@@ -708,7 +807,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
                 insurancePlan={insurancePlan}
                 selectedAddonIds={selectedAddons}
                 additionalDriver={additionalDriver}
-                couponCode={matchedCoupon?.code}
+                couponCode={appliedCoupon?.code}
               />
             </div>
           )}
@@ -906,22 +1005,64 @@ export const CustomerBookingWizardPage: React.FC = () => {
           </div>
 
           {/* Promo Coupon */}
-          <div className="space-y-1.5">
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
             <label htmlFor="wizard-coupon" className="block text-xs font-semibold uppercase text-slate-500">
-              Promo Coupon (Optional)
+              Promo Coupon & Discount Code
             </label>
-            <input
-              id="wizard-coupon"
-              type="text"
-              value={couponCode}
-              onChange={(e) => setCouponCode(e.target.value)}
-              placeholder="Apply coupon (e.g. DRIVE10, FIRSTTRIP)"
-              className="w-full sm:w-80 h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm uppercase"
-            />
-            {matchedCoupon && (
-              <p className="text-xs text-[#16A34A] font-semibold">
-                Coupon {matchedCoupon.code} applied ({matchedCoupon.description})
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="wizard-coupon"
+                type="text"
+                value={couponCode}
+                onChange={(e) => {
+                  setCouponCode(e.target.value.toUpperCase());
+                  if (couponError) setCouponError('');
+                }}
+                placeholder="Enter coupon code (e.g. DRIVE10, FIRSTTRIP)"
+                className="flex-1 sm:max-w-xs h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm uppercase"
+              />
+              <Button
+                type="button"
+                size="sm"
+                loading={applyingCoupon}
+                onClick={() => void handleApplyCoupon()}
+              >
+                Apply Coupon
+              </Button>
+              {appliedCoupon && (
+                <Button type="button" size="sm" variant="outline" onClick={handleRemoveCoupon}>
+                  Remove Coupon
+                </Button>
+              )}
+            </div>
+            {couponError && (
+              <p className="text-xs text-[#DC2626] font-medium" role="alert">
+                {couponError}
               </p>
+            )}
+            {appliedCoupon && (
+              <p className="text-xs text-[#16A34A] font-semibold" data-testid="applied-coupon-banner">
+                Coupon {appliedCoupon.code} applied ({appliedCoupon.description}) — Saving{' '}
+                {formatINR(quote?.discountAmount || 0)}
+              </p>
+            )}
+            {activeOffersForVehicle.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+                <span className="text-slate-500">Available for this vehicle:</span>
+                {activeOffersForVehicle.slice(0, 4).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setCouponCode(c.code);
+                      void handleApplyCoupon(c.code);
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-[#2563EB] font-mono font-bold hover:bg-blue-100"
+                  >
+                    {c.code}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
@@ -933,7 +1074,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
             selectedAddonIds={selectedAddons}
             addonQuantities={addonQuantities}
             additionalDriver={additionalDriver}
-            couponCode={matchedCoupon?.code}
+            couponCode={appliedCoupon?.code}
           />
 
           <div className="flex justify-between">
@@ -1009,6 +1150,48 @@ export const CustomerBookingWizardPage: React.FC = () => {
                     : 'None selected'}
                 </strong>
               </p>
+            </div>
+
+            <div className="space-y-2 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <label htmlFor="checkout-coupon" className="block text-xs font-bold uppercase text-slate-500">
+                Apply or Change Promotional Coupon
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  id="checkout-coupon"
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => {
+                    setCouponCode(e.target.value.toUpperCase());
+                    if (couponError) setCouponError('');
+                  }}
+                  placeholder="Enter coupon code"
+                  className="flex-1 h-9 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs uppercase"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={applyingCoupon}
+                  onClick={() => void handleApplyCoupon()}
+                >
+                  Apply Coupon
+                </Button>
+                {appliedCoupon && (
+                  <Button type="button" size="sm" variant="outline" onClick={handleRemoveCoupon}>
+                    Remove Coupon
+                  </Button>
+                )}
+              </div>
+              {couponError && (
+                <p className="text-xs text-[#DC2626] font-medium" role="alert">
+                  {couponError}
+                </p>
+              )}
+              {appliedCoupon && (
+                <p className="text-xs text-[#16A34A] font-semibold">
+                  Active discount: <strong>{appliedCoupon.code}</strong> (-{formatINR(quote.discountAmount)})
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -1087,7 +1270,7 @@ export const CustomerBookingWizardPage: React.FC = () => {
             selectedAddonIds={selectedAddons}
             addonQuantities={addonQuantities}
             additionalDriver={additionalDriver}
-            couponCode={matchedCoupon?.code}
+            couponCode={appliedCoupon?.code}
             className="lg:col-span-5 h-fit"
           />
         </div>
