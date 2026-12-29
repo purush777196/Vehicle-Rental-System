@@ -28,7 +28,7 @@ import { Switch } from '../../components/ui/Switch';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
-import { Input } from '../../components/ui/Input';
+import { RentalRatesForm, usePricingFleet } from './OwnerVehicleRatesPage';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
 import { BookingTrackingModal } from '../../components/common/BookingTrackingModal';
 import { formatDate, formatDateTime, formatINR } from '../../utils/formatters';
@@ -294,21 +294,8 @@ export const OwnerVehiclesPage: React.FC = () => {
           <Button size="sm" variant="outline" onClick={() => navigate(`/owner/vehicles/${v.id}/documents`)}>
             Documents
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={async () => {
-              try {
-                await ownerService.updateOwnerVehicle(owner.id, v.id, {
-                  pricing: { ...v.pricing, dailyRate: v.pricing.dailyRate + 100 },
-                });
-                toast.success(`Increased daily rate for ${v.name} by ₹100`);
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : 'Unable to update pricing');
-              }
-            }}
-          >
-            +₹100 Rate
+          <Button size="sm" variant="outline" onClick={() => navigate(`/owner/vehicles/${v.id}/rates`)}>
+            Rental rates
           </Button>
           <Button
             size="sm"
@@ -390,14 +377,14 @@ export const OwnerVehiclesPage: React.FC = () => {
 };
 
 export const OwnerPricingPage: React.FC = () => {
-  const { vehicles, owners, updateVehicle } = useMockRepository();
-  const owner = owners[0];
-  const myVehicles = vehicles.filter((v) => v.ownerId === owner.id);
+  const { vehicles, owner, loading } = usePricingFleet();
+  const myVehicles = vehicles.filter(v => v.ownerId === owner?.id);
   const [selectedId, setSelectedId] = useState(myVehicles[0]?.id || '');
   const vehicle = myVehicles.find((v) => v.id === selectedId) || myVehicles[0];
   const [blockDate, setBlockDate] = useState('2026-12-28');
 
-  if (!vehicle) return null;
+  if (loading) return <Card>Loading rental rates…</Card>;
+  if (!owner || !vehicle) return <Card>No vehicles available for pricing.</Card>;
 
   return (
     <div className="space-y-6">
@@ -417,59 +404,7 @@ export const OwnerPricingPage: React.FC = () => {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            <Input
-              label="Hourly (₹)"
-              type="number"
-              value={vehicle.pricing.hourlyRate}
-              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, hourlyRate: Number(e.target.value) } })}
-            />
-            <Input
-              label="Daily (₹)"
-              type="number"
-              value={vehicle.pricing.dailyRate}
-              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, dailyRate: Number(e.target.value) } })}
-            />
-            <Input
-              label="Weekly (₹)"
-              type="number"
-              value={vehicle.pricing.weeklyRate}
-              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, weeklyRate: Number(e.target.value) } })}
-            />
-            <Input
-              label="Monthly (₹)"
-              type="number"
-              value={vehicle.pricing.monthlyRate}
-              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, monthlyRate: Number(e.target.value) } })}
-            />
-            <Input
-              label="Security Deposit (₹)"
-              type="number"
-              value={vehicle.pricing.securityDeposit}
-              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, securityDeposit: Number(e.target.value) } })}
-            />
-            <Input
-              label="Discount (%)"
-              type="number"
-              value={vehicle.pricing.discountPercent}
-              onChange={(e) => updateVehicle(vehicle.id, { pricing: { ...vehicle.pricing, discountPercent: Number(e.target.value) } })}
-            />
-          </div>
-          <Button
-            size="sm"
-            onClick={async () => {
-              try {
-                await ownerService.updateOwnerVehicle(owner.id, vehicle.id, {
-                  pricing: vehicle.pricing,
-                });
-                toast.success(`Saved pricing rules for ${vehicle.name}`);
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : 'Unable to save pricing rules');
-              }
-            }}
-          >
-            Save Pricing Rules
-          </Button>
+          <RentalRatesForm key={vehicle.id} vehicle={vehicle} />
         </Card>
 
         <Card className="lg:col-span-5 space-y-4">

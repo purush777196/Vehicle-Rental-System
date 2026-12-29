@@ -139,7 +139,7 @@ public class PricingService {
         BigDecimal weekendSurcharge = BigDecimal.ZERO;
         if (touchesWeekend && vehicle.getWeekendMultiplier().compareTo(BigDecimal.ONE) > 0) {
             BigDecimal extraRatio = vehicle.getWeekendMultiplier().subtract(BigDecimal.ONE);
-            weekendSurcharge = baseAmount.multiply(extraRatio).setScale(0, RoundingMode.HALF_UP);
+            weekendSurcharge = baseAmount.multiply(extraRatio).setScale(2, RoundingMode.HALF_UP);
         }
 
         BigDecimal addonsAmount = BigDecimal.ZERO;
@@ -163,21 +163,21 @@ public class PricingService {
         BigDecimal insuranceAmount = insuranceDaily.multiply(BigDecimal.valueOf(billableDays));
 
         BigDecimal subtotal = baseAmount.add(weekendSurcharge).add(addonsAmount).add(additionalDriverAmount).add(insuranceAmount)
-                .setScale(0, RoundingMode.HALF_UP);
+                .setScale(2, RoundingMode.HALF_UP);
 
         BigDecimal vehicleDiscount = BigDecimal.ZERO;
         if (vehicle.getDiscountPercent() != null && vehicle.getDiscountPercent() > 0) {
             vehicleDiscount = baseAmount.multiply(BigDecimal.valueOf(vehicle.getDiscountPercent()))
-                    .divide(HUNDRED, 0, RoundingMode.HALF_UP);
+                    .divide(HUNDRED, 2, RoundingMode.HALF_UP);
         }
 
         BigDecimal couponDiscount = resolveCouponDiscount(req, subtotal);
-        BigDecimal discountAmount = vehicleDiscount.add(couponDiscount).min(subtotal).setScale(0, RoundingMode.HALF_UP);
+        BigDecimal discountAmount = vehicleDiscount.add(couponDiscount).min(subtotal).setScale(2, RoundingMode.HALF_UP);
 
         BigDecimal taxableAmount = subtotal.subtract(discountAmount).max(BigDecimal.ZERO);
         BigDecimal taxRatePercent = getTaxRatePercent();
-        BigDecimal taxAmount = taxableAmount.multiply(taxRatePercent).divide(HUNDRED, 0, RoundingMode.HALF_UP);
-        BigDecimal totalPayable = taxableAmount.add(taxAmount).setScale(0, RoundingMode.HALF_UP);
+        BigDecimal taxAmount = taxableAmount.multiply(taxRatePercent).divide(HUNDRED, 2, RoundingMode.HALF_UP);
+        BigDecimal totalPayable = taxableAmount.add(taxAmount).setScale(2, RoundingMode.HALF_UP);
 
         return new PriceCalculationResponse(
                 true,
@@ -185,17 +185,17 @@ public class PricingService {
                 durationLabel,
                 durationUnits,
                 billableDays,
-                baseAmount.setScale(0, RoundingMode.HALF_UP),
+                baseAmount.setScale(2, RoundingMode.HALF_UP),
                 weekendSurcharge,
-                addonsAmount.add(additionalDriverAmount).setScale(0, RoundingMode.HALF_UP),
+                addonsAmount.add(additionalDriverAmount).setScale(2, RoundingMode.HALF_UP),
                 additionalDriverAmount,
-                insuranceAmount.setScale(0, RoundingMode.HALF_UP),
+                insuranceAmount.setScale(2, RoundingMode.HALF_UP),
                 subtotal,
                 discountAmount,
                 taxableAmount,
                 taxRatePercent,
                 taxAmount,
-                vehicle.getSecurityDeposit().setScale(0, RoundingMode.HALF_UP),
+                vehicle.getSecurityDeposit().setScale(2, RoundingMode.HALF_UP),
                 totalPayable
         );
     }
@@ -207,14 +207,14 @@ public class PricingService {
                     && coupon.getUsageCount() < coupon.getUsageLimit()
                     && subtotal.compareTo(coupon.getMinOrderAmount()) >= 0) {
                 BigDecimal raw = "PERCENT".equalsIgnoreCase(coupon.getDiscountType())
-                        ? subtotal.multiply(coupon.getDiscountValue()).divide(HUNDRED, 0, RoundingMode.HALF_UP)
+                        ? subtotal.multiply(coupon.getDiscountValue()).divide(HUNDRED, 2, RoundingMode.HALF_UP)
                         : coupon.getDiscountValue();
                 return raw.min(coupon.getMaxDiscount()).max(BigDecimal.ZERO);
             }
         }
         BigDecimal computed = BigDecimal.ZERO;
         if (req.couponDiscountPercent() != null && req.couponDiscountPercent().compareTo(BigDecimal.ZERO) > 0) {
-            computed = computed.add(subtotal.multiply(req.couponDiscountPercent()).divide(HUNDRED, 0, RoundingMode.HALF_UP));
+            computed = computed.add(subtotal.multiply(req.couponDiscountPercent()).divide(HUNDRED, 2, RoundingMode.HALF_UP));
         }
         if (req.couponFlatDiscount() != null && req.couponFlatDiscount().compareTo(BigDecimal.ZERO) > 0) {
             computed = computed.add(req.couponFlatDiscount());

@@ -13,45 +13,40 @@ import { ownerService } from '../../services/ownerService';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
 
-const rentalRatesSchema = z.object({
-  hourlyRate: z.coerce.number().positive('Hourly rate must be greater than 0'),
-  dailyRate: z.coerce.number().positive('Daily rate must be greater than 0'),
-  weeklyRate: z.coerce.number().positive('Weekly rate must be greater than 0'),
-});
+import type { Vehicle } from '../../types/domain';
+import { ENV } from '../../config/env';
+import { useOwnerOverview } from '../../services/backendSync';
 
-type RentalRatesFormValues = z.infer<typeof rentalRatesSchema>;
+const rate = (label: string) => z.coerce.number().positive(`${label} rate must be greater than 0`)
+  .max(9999999999.99).multipleOf(0.01, 'Enter at most two decimal places');
+const rentalRatesSchema = z.object({
+  hourlyRate: rate('Hourly'),
+  dailyRate: rate('Daily'),
+  weeklyRate: rate('Weekly'),
+  monthlyRate: rate('Monthly'),
+  securityDeposit: z.coerce.number().min(0).max(9999999999.99).multipleOf(0.01),
+  discountPercent: z.coerce.number().int().min(0).max(100),
+});
+type Rates = z.infer<typeof rentalRatesSchema>;
+
+export function usePricingFleet() {
+  const repo = useMockRepository();
+  const user = useAppStore(s => s.currentUser);
+  const live = useOwnerOverview();
+  const data = live.user === user ? live.data : undefined;
+  const owner = ENV.USE_MOCK_API
+    ? repo.owners.find(o => o.id === user?.id || o.email === user?.email)
+    : data?.owner;
+  const vehicles = ENV.USE_MOCK_API ? repo.vehicles : data?.vehicles ?? [];
+  return { owner, vehicles, loading: !ENV.USE_MOCK_API && !data && !live.failed };
+}
 
 export const OwnerVehicleRatesPage: React.FC = () => {
-  const { vehicleId } = useParams<{ vehicleId: string }>();
+  const { vehicleId } = useParams();
   const navigate = useNavigate();
-  const owners = useMockRepository((s) => s.owners);
-  const vehicles = useMockRepository((s) => s.vehicles);
-  const userEmail = useAppStore((s) => s.currentUser?.email);
-  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
-  const vehicle = vehicles.find((v) => v.id === vehicleId);
-
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<RentalRatesFormValues>({
-    resolver: zodResolver(rentalRatesSchema),
-    mode: 'onBlur',
-  });
-
-  useEffect(() => {
-    if (vehicle) {
-      reset({
-        hourlyRate: vehicle.pricing.hourlyRate,
-        dailyRate: vehicle.pricing.dailyRate,
-        weeklyRate: vehicle.pricing.weeklyRate,
-      });
-    }
-  }, [vehicle, reset]);
-
+  const { owner, vehicles, loading } = usePricingFleet();
+  const vehicle = vehicles.find(v => v.id === vehicleId);
+  if (loading) return <Card>Loading rental rates…</Card>;
   if (!vehicle) {
     return (
       <div className="space-y-6">
@@ -85,30 +80,11 @@ export const OwnerVehicleRatesPage: React.FC = () => {
     );
   }
 
-  const onSubmit = async (values: RentalRatesFormValues) => {
-    setSubmitError(null);
-    try {
-      await ownerService.updateOwnerVehicle(owner.id, vehicle.id, {
-        pricing: {
-          ...vehicle.pricing,
-          hourlyRate: values.hourlyRate,
-          dailyRate: values.dailyRate,
-          weeklyRate: values.weeklyRate,
-        },
-      });
-      toast.success('Rental rates updated successfully');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to update rental rates';
-      setSubmitError(msg);
-      toast.error(msg);
-    }
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
         title={`Rental Rates — ${vehicle.name}`}
-        subtitle="Set hourly, daily, and weekly rental prices in INR."
+        subtitle="Rates in INR (₹) apply to new bookings only."
         actions={
           <Button
             variant="outline"
@@ -121,55 +97,61 @@ export const OwnerVehicleRatesPage: React.FC = () => {
         }
       />
 
-      {submitError && (
-        <div
-          role="alert"
-          className="p-3 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-sm text-red-700 dark:text-red-300 flex items-center gap-2"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{submitError}</span>
-        </div>
-      )}
-
       <Card>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-          <div className="flex items-center gap-2">
-            <IndianRupee className="h-5 w-5 text-[#2563EB]" />
-            <h2 className="text-base font-bold">Pricing Tiers (INR)</h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <Input
-              label="Hourly Rate (INR)"
-              type="number"
-              error={errors.hourlyRate?.message}
-              {...register('hourlyRate')}
-            />
-            <Input
-              label="Daily Rate (INR)"
-              type="number"
-              error={errors.dailyRate?.message}
-              {...register('dailyRate')}
-            />
-            <Input
-              label="Weekly Rate (INR)"
-              type="number"
-              error={errors.weeklyRate?.message}
-              {...register('weeklyRate')}
-            />
-          </div>
-
-          <div className="flex justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <Button type="button" variant="outline" onClick={() => navigate('/owner/vehicles')}>
-              Back
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              <Save className="h-4 w-4 mr-1.5" />
-              {isSubmitting ? 'Saving...' : 'Save Rates'}
-            </Button>
-          </div>
-        </form>
+        <RentalRatesForm key={vehicle.id} vehicle={vehicle} onCancel={() => navigate('/owner/vehicles')} />
       </Card>
     </div>
   );
 };
+
+export function RentalRatesForm({ vehicle, onCancel }: { vehicle: Vehicle; onCancel?: () => void }) {
+  const [submitError, setSubmitError] = useState('');
+  const { register, handleSubmit, reset, formState: { errors, dirtyFields, isSubmitting } } = useForm<Rates>({
+    resolver: zodResolver(rentalRatesSchema),
+  });
+  const saved = (v: Vehicle) => ({
+    hourlyRate: v.pricing.hourlyRate, dailyRate: v.pricing.dailyRate,
+    weeklyRate: v.pricing.weeklyRate, monthlyRate: v.pricing.monthlyRate,
+    securityDeposit: v.pricing.securityDeposit, discountPercent: v.pricing.discountPercent ?? 0,
+  });
+  useEffect(() => { reset(saved(vehicle)); }, [vehicle, reset]);
+
+  async function submit(values: Rates) {
+    setSubmitError('');
+    const pricing = Object.fromEntries(Object.entries(values).filter(([key]) => dirtyFields[key as keyof Rates]));
+    if (!Object.keys(pricing).length) return;
+    try {
+      const updated = await ownerService.updateOwnerVehicle(vehicle.ownerId, vehicle.id, { pricing });
+      reset(saved(updated));
+      toast.success('Rental rates updated successfully');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Failed to update rental rates');
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit(submit)} className="space-y-5" noValidate>
+      <h2 className="flex items-center gap-2 font-bold">
+        <IndianRupee className="h-5 w-5 text-[#2563EB]" /> Rental prices (INR)
+      </h2>
+      {submitError && <p role="alert" className="text-sm text-red-600">{submitError}</p>}
+      <fieldset disabled={isSubmitting} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        {(['dailyRate', 'weeklyRate', 'monthlyRate', 'hourlyRate'] as const).map(key => (
+          <Input key={key} label={`${key[0].toUpperCase()}${key.slice(1, -4)} Rate (₹)`}
+            type="number" min="0.01" step="0.01" error={errors[key]?.message} {...register(key)} />
+        ))}
+        <Input label="Security Deposit (₹)" type="number" step="0.01" min="0"
+          error={errors.securityDeposit?.message} {...register('securityDeposit')} />
+        <Input label="Discount (%)" type="number" min="0" max="100"
+          error={errors.discountPercent?.message} {...register('discountPercent')} />
+      </fieldset>
+      <div className="flex justify-end gap-3">
+        <Button type="button" variant="outline" disabled={isSubmitting}
+          onClick={() => { reset(saved(vehicle)); setSubmitError(''); onCancel?.(); }}>Cancel</Button>
+        <Button type="submit" disabled={isSubmitting}>
+          <Save className="h-4 w-4 mr-1.5" />{isSubmitting ? 'Saving…' : 'Save Rates'}
+        </Button>
+      </div>
+    </form>
+  );
+}

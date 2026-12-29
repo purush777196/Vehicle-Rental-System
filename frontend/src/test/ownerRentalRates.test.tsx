@@ -12,6 +12,22 @@ describe('OwnerVehicleRatesPage', () => {
     useAppStore.getState().loginAsDemoRole('VEHICLE_OWNER');
   });
 
+  it('discards unsaved changes on cancel', async () => {
+    const user = userEvent.setup();
+    const repo = useMockRepository.getState();
+    const vehicle = repo.vehicles.find(v => v.ownerId === repo.owners[0].id)!;
+    render(<MemoryRouter initialEntries={[`/owner/vehicles/${vehicle.id}/rates`]}>
+      <Routes>
+        <Route path="/owner/vehicles/:vehicleId/rates" element={<OwnerVehicleRatesPage />} />
+        <Route path="/owner/vehicles" element={<div>Fleet</div>} />
+      </Routes>
+    </MemoryRouter>);
+    await user.clear(screen.getByLabelText(/monthly rate/i));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Fleet')).toBeInTheDocument();
+    expect(useMockRepository.getState().vehicles.find(v => v.id === vehicle.id)?.pricing).toEqual(vehicle.pricing);
+  });
+
   it('validates positive price values and saves updated rates', async () => {
     const user = userEvent.setup();
     const repo = useMockRepository.getState();
@@ -33,12 +49,20 @@ describe('OwnerVehicleRatesPage', () => {
     expect(await screen.findByText(/daily rate must be greater than 0/i)).toBeInTheDocument();
 
     await user.clear(dailyInput);
-    await user.type(dailyInput, '4500');
+    await user.type(dailyInput, '4500.55');
+    const weekly = screen.getByLabelText(/weekly rate/i);
+    const monthly = screen.getByLabelText(/monthly rate/i);
+    await user.clear(weekly);
+    await user.type(weekly, '24000.25');
+    await user.clear(monthly);
+    await user.type(monthly, '88500.99');
+    expect(useMockRepository.getState().vehicles.find(v => v.id === ownVehicle.id)?.pricing).toEqual(ownVehicle.pricing);
     await user.click(screen.getByRole('button', { name: /save rates/i }));
 
     await waitFor(() => {
       const updated = useMockRepository.getState().vehicles.find((v) => v.id === ownVehicle.id)!;
-      expect(updated.pricing.dailyRate).toBe(4500);
+      expect(updated.pricing).toMatchObject({ dailyRate: 4500.55, weeklyRate: 24000.25, monthlyRate: 88500.99 });
+      expect(useMockRepository.getState().bookings).toEqual(repo.bookings);
     });
   });
 });
