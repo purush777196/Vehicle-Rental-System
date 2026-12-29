@@ -1,9 +1,10 @@
 import { ENV } from '../config/env';
 import { ROLE_DEFINITIONS, type UserRole } from '../config/roles';
 import { useMockRepository } from '../mocks/mockRepository';
-import type { AuthSessionUser } from '../store/appStore';
+import { useAppStore, type AuthSessionUser } from '../store/appStore';
 import type { CustomerProfile } from '../types/domain';
 import { apiClient, setInMemoryAccessToken } from './apiClient';
+import { syncDashboardFromBackend } from './backendSync';
 
 export interface LoginPayload {
   email: string;
@@ -62,13 +63,15 @@ export const authService = {
         throw new Error('Authentication server returned an incomplete user session.');
       }
 
-      return {
-        id: rawUser.id,
+      const sessionUser: AuthSessionUser = {
+        id: String(rawUser.id),
         name: rawUser.name || rawUser.email.split('@')[0],
         email: rawUser.email,
         role: rawUser.role,
         isDemoUser: false,
       };
+      await syncDashboardFromBackend(sessionUser.role);
+      return sessionUser;
     }
 
     if (!payload.password || payload.password.length < 6) {
@@ -162,17 +165,27 @@ export const authService = {
     const trimmedCity = payload.city?.trim() || 'Bengaluru';
 
     if (!ENV.USE_MOCK_API) {
-      const { data } = await apiClient.post('/auth/register', {
+      const endpoint = payload.role === 'VEHICLE_OWNER' ? '/auth/register-owner' : '/auth/register';
+      const { data } = await apiClient.post<LoginResponseDto>(endpoint, {
         name: trimmedName,
         email: normalizedEmail,
         phone: trimmedPhone,
         password: payload.password,
         city: trimmedCity,
-        role: payload.role,
-        businessName: payload.businessName?.trim(),
+        businessName: payload.businessName?.trim() || `${trimmedName} Mobility`,
         acceptedTerms: payload.acceptedTerms ?? true,
       });
-      return data;
+      const rawUser = data.user ?? data;
+      return {
+        user: {
+          id: String(rawUser.id),
+          name: rawUser.name || trimmedName,
+          email: rawUser.email || normalizedEmail,
+          role: rawUser.role || payload.role,
+          isDemoUser: false,
+        },
+        verificationRequired: false,
+      };
     }
 
     if (isEmailRegisteredInMock(normalizedEmail)) {
@@ -221,12 +234,44 @@ export const authService = {
     };
   },
 
-  async requestPasswordReset(email: string): Promise<{ sent: boolean; message: string }> {
+  async requestPasswordReset(email: string): Promise<{ sent: boolean; message: string; devResetTokenPreview?: string }> {
     if (!ENV.USE_MOCK_API) {
-      const { data } = await apiClient.post('/auth/forgot-password', { email });
-      return data;
+      const { data } = await apiClient.post<{ message: string; devResetTokenPreview?: string }>('/auth/forgot-password', { email });
+      return { sent: true, message: data.message, devResetTokenPreview: data.devResetTokenPreview };
     }
     return { sent: true, message: `Demo reset link prepared for ${email}.` };
+  },
+
+  async resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.post<{ message: string }>('/auth/reset-password', { token, newPassword });
+      return data;
+    }
+    return { message: 'Demo password updated.' };
+  },
+
+  async tryRestoreSession(): Promise<AuthSessionUser | null> {
+    if (ENV.USE_MOCK_API) return useAppStore.getState().currentUser;
+    try {
+      const { data } = await apiClient.post<LoginResponseDto>('/auth/refresh');
+      if (data.accessToken) {
+        setInMemoryAccessToken(data.accessToken);
+      }
+      const rawUser = data.user ?? data;
+      if (!rawUser?.id || !rawUser.email || !rawUser.role) return null;
+      const user: AuthSessionUser = {
+        id: String(rawUser.id),
+        name: rawUser.name || rawUser.email.split('@')[0],
+        email: rawUser.email,
+        role: rawUser.role,
+        isDemoUser: false,
+      };
+      useAppStore.getState().loginUser(user, (data as { expiresInSeconds?: number }).expiresInSeconds ? ((data as { expiresInSeconds: number }).expiresInSeconds * 1000) : undefined);
+      await syncDashboardFromBackend(user.role);
+      return user;
+    } catch {
+      return null;
+    }
   },
 
   async verifyOtp(otp: string): Promise<{ verified: boolean }> {

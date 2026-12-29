@@ -5,10 +5,12 @@ export const CATEGORY_IMAGE_MAP: Record<VehicleCategory, string> = {
   SUV: '/images/suv.svg',
   LUXURY: '/images/luxury.svg',
   ELECTRIC: '/images/ev.svg',
+  EV: '/images/ev.svg',
   BIKE: '/images/bike.svg',
   SCOOTER: '/images/scooter.svg',
   VAN: '/images/van.svg',
   COMMERCIAL: '/images/commercial.svg',
+  PICKUP: '/images/commercial.svg',
 };
 
 export function getVehicleGalleryImages(category: VehicleCategory, vehicleName: string): string[] {

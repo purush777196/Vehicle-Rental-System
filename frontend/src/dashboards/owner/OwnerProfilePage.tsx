@@ -23,6 +23,7 @@ import { Input } from '../../components/ui/Input';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { ownerService } from '../../services/ownerService';
+import { reviewService } from '../../services/reviewService';
 import { useMockRepository } from '../../mocks/mockRepository';
 import type { OwnerProfileUpdatePayload, VehicleOwner } from '../../types/domain';
 import { formatDate } from '../../utils/formatters';
@@ -107,7 +108,7 @@ function getInitials(name: string): string {
 }
 
 export const OwnerProfilePage: React.FC = () => {
-  const { vehicles, reviews, replyToReview } = useMockRepository();
+  const { vehicles, reviews } = useMockRepository();
   const [owner, setOwner] = useState<VehicleOwner | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -561,9 +562,13 @@ export const OwnerProfilePage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => {
-                      replyToReview(r.id, 'Thank you for riding with our fleet!');
-                      toast.success('Reply posted');
+                    onClick={async () => {
+                      try {
+                        await reviewService.replyToReview(r.id, 'Thank you for riding with our fleet!');
+                        toast.success('Reply posted');
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Unable to post reply');
+                      }
                     }}
                   >
                     Post Thank-You Reply

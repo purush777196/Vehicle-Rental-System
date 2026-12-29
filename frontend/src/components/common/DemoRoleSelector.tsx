@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
+import { ENV } from '../../config/env';
 import { ALL_ROLES, type UserRole } from '../../config/roles';
 import { useAppStore } from '../../store/appStore';
 import { toast } from 'sonner';
@@ -11,6 +12,10 @@ export const DemoRoleSelector: React.FC<{ onSelected?: (role: UserRole) => void;
 }) => {
   const navigate = useNavigate();
   const { currentUser, loginAsDemoRole } = useAppStore();
+
+  if (!ENV.USE_MOCK_API || !ENV.ENABLE_DEMO_MODE) {
+    return null;
+  }
 
   const handleSelect = (role: UserRole) => {
     const user = loginAsDemoRole(role);

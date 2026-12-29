@@ -11,6 +11,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { supportService } from '../../services/supportService';
 import type { SupportTicket, TicketPriority, TicketStatus } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
@@ -76,7 +77,7 @@ export const SupportOverviewPage: React.FC = () => {
 };
 
 export const SupportTicketsPage: React.FC = () => {
-  const { tickets, addTicket, updateTicketStatus, addTicketMessage } = useMockRepository();
+  const { tickets } = useMockRepository();
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [isInternalNote, setIsInternalNote] = useState(false);
@@ -131,9 +132,14 @@ export const SupportTicketsPage: React.FC = () => {
               </div>
               <select
                 value={activeTicket.status}
-                onChange={(e) => {
-                  updateTicketStatus(activeTicket.id, e.target.value as TicketStatus);
-                  toast.success(`Ticket updated to ${e.target.value}`);
+                onChange={async (e) => {
+                  const next = e.target.value as TicketStatus;
+                  try {
+                    await supportService.updateStatus(activeTicket.id, next);
+                    toast.success(`Ticket updated to ${next}`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Unable to update ticket status');
+                  }
                 }}
                 className="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-semibold"
               >
@@ -197,16 +203,15 @@ export const SupportTicketsPage: React.FC = () => {
                 <Button
                   size="sm"
                   leftIcon={<Send className="h-3.5 w-3.5" />}
-                  onClick={() => {
+                  onClick={async () => {
                     if (!replyText.trim()) return;
-                    addTicketMessage(
-                      activeTicket.id,
-                      'Meera Joshi',
-                      isInternalNote ? 'INTERNAL_NOTE' : 'SUPPORT',
-                      replyText
-                    );
-                    setReplyText('');
-                    toast.success(isInternalNote ? 'Internal note saved' : 'Reply sent to customer');
+                    try {
+                      await supportService.addTicketMessage(activeTicket.id, replyText, isInternalNote);
+                      setReplyText('');
+                      toast.success(isInternalNote ? 'Internal note saved' : 'Reply sent to customer');
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to post message');
+                    }
                   }}
                 >
                   Send
@@ -219,27 +224,31 @@ export const SupportTicketsPage: React.FC = () => {
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create Support Ticket">
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            addTicket({
-              id: `tkt-${Date.now()}`,
-              ticketNumber: `TKT-${Math.floor(8500 + Math.random() * 999)}`,
-              customerId: 'cust-01',
-              customerName: 'Aarav Sharma',
-              category: newCat,
-              priority: newPrio,
-              status: 'OPEN',
-              assignedTo: 'Meera Joshi',
-              subject: newSubj,
-              description: newSubj,
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-              slaDueAt: '2026-12-20T18:00:00.000Z',
-              messages: [],
-            });
-            setCreateOpen(false);
-            setNewSubj('');
-            toast.success('Ticket added');
+            try {
+              await supportService.createTicket({
+                id: `tkt-${Date.now()}`,
+                ticketNumber: `TKT-${Math.floor(8500 + Math.random() * 999)}`,
+                customerId: 'cust-01',
+                customerName: 'Aarav Sharma',
+                category: newCat,
+                priority: newPrio,
+                status: 'OPEN',
+                assignedTo: 'Meera Joshi',
+                subject: newSubj,
+                description: newSubj,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                slaDueAt: '2026-12-20T18:00:00.000Z',
+                messages: [],
+              });
+              setCreateOpen(false);
+              setNewSubj('');
+              toast.success('Ticket added');
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Unable to create ticket');
+            }
           }}
           className="space-y-4"
         >
@@ -271,7 +280,7 @@ export const SupportTicketsPage: React.FC = () => {
 };
 
 export const SupportDisputesPage: React.FC = () => {
-  const { tickets, updateTicketStatus } = useMockRepository();
+  const { tickets } = useMockRepository();
   const disputes = tickets.filter((t) => t.category.includes('DISPUTE') || t.status === 'ESCALATED');
 
   return (
@@ -287,7 +296,18 @@ export const SupportDisputesPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <StatusBadge status={d.status} />
               {d.status !== 'RESOLVED' && (
-                <Button size="sm" variant="success" onClick={() => { updateTicketStatus(d.id, 'RESOLVED'); toast.success(`${d.ticketNumber} resolved`); }}>
+                <Button
+                  size="sm"
+                  variant="success"
+                  onClick={async () => {
+                    try {
+                      await supportService.updateStatus(d.id, 'RESOLVED');
+                      toast.success(`${d.ticketNumber} resolved`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to resolve dispute');
+                    }
+                  }}
+                >
                   Mark Resolved
                 </Button>
               )}

@@ -108,10 +108,12 @@ const CATEGORY_LABELS: Record<VehicleCategory, string> = {
   SUV: 'SUV',
   LUXURY: 'Luxury',
   ELECTRIC: 'Electric',
+  EV: 'Electric (EV)',
   BIKE: 'Bike',
   SCOOTER: 'Scooter',
   VAN: 'Van / MPV',
   COMMERCIAL: 'Commercial',
+  PICKUP: 'Pickup',
 };
 
 function parseRecordDate(value?: string): Date | null {

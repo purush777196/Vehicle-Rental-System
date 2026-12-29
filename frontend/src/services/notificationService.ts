@@ -7,6 +7,7 @@ import type {
   NotificationCategory,
 } from '../types/domain';
 import { apiClient } from './apiClient';
+import { syncDashboardFromBackend } from './backendSync';
 
 export const DEFAULT_CUSTOMER_NOTIFICATION_PREFERENCES: CustomerNotificationPreferences = {
   emailEnabled: true,
@@ -128,6 +129,7 @@ export const notificationService = {
   async markRead(id: string): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.patch(`/notifications/${id}/read`);
+      useMockRepository.getState().markNotificationRead(id);
       return;
     }
     useMockRepository.getState().markNotificationRead(id);
@@ -136,6 +138,7 @@ export const notificationService = {
   async markAllRead(targetRole?: string): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.patch('/notifications/read-all');
+      useMockRepository.getState().markAllNotificationsRead(targetRole);
       return;
     }
     useMockRepository.getState().markAllNotificationsRead(targetRole);
@@ -144,6 +147,7 @@ export const notificationService = {
   async deleteNotification(id: string): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.delete(`/notifications/${id}`);
+      useMockRepository.getState().deleteNotification(id);
       return;
     }
     useMockRepository.getState().deleteNotification(id);
@@ -170,6 +174,7 @@ export const notificationService = {
         '/customers/me/notification-preferences',
         preferences
       );
+      await syncDashboardFromBackend();
       return data;
     }
     const targetId = resolveCustomerId(customerId);

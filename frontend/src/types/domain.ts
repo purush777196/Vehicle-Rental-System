@@ -5,11 +5,13 @@ export type VehicleCategory =
   | 'SUV'
   | 'LUXURY'
   | 'ELECTRIC'
+  | 'EV'
   | 'VAN'
-  | 'COMMERCIAL';
+  | 'COMMERCIAL'
+  | 'PICKUP';
 
 export type FuelType = 'PETROL' | 'DIESEL' | 'ELECTRIC' | 'CNG' | 'HYBRID';
-export type TransmissionType = 'MANUAL' | 'AUTOMATIC';
+export type TransmissionType = 'MANUAL' | 'AUTOMATIC' | 'CVT';
 
 export type VehicleStatus =
   | 'AVAILABLE'
@@ -83,9 +85,11 @@ export interface VehiclePricing {
   weekendMultiplier: number;
   seasonalMultiplier: number;
   securityDeposit: number;
-  discountPercent: number;
-  minRentalHours: number;
-  maxRentalDays: number;
+  discountPercent?: number;
+  minRentalHours?: number;
+  maxRentalDays?: number;
+  extraKmRate?: number;
+  includedKmPerDay?: number;
 }
 
 export interface Vehicle {

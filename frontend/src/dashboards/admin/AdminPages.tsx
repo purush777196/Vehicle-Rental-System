@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
+import { adminService } from '../../services/adminService';
 import { ALL_ROLES } from '../../config/roles';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
@@ -67,7 +68,7 @@ export const AdminOverviewPage: React.FC = () => {
 };
 
 export const AdminUsersPage: React.FC = () => {
-  const { customers, owners, staff, updateCustomer, updateOwner, addAuditLog } = useMockRepository();
+  const { customers, owners, staff, addAuditLog } = useMockRepository();
   const [tab, setTab] = useState('CUSTOMERS');
 
   return (
@@ -99,11 +100,15 @@ export const AdminUsersPage: React.FC = () => {
                 <Button
                   size="sm"
                   variant={c.status === 'ACTIVE' ? 'danger' : 'success'}
-                  onClick={() => {
+                  onClick={async () => {
                     const next = c.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-                    updateCustomer(c.id, { status: next });
-                    addAuditLog({ actorName: 'Aditya Menon', actorRole: 'SUPER_ADMIN', action: `CUSTOMER_${next}`, entityType: 'Customer', entityId: c.id, details: `${c.name} set to ${next}` });
-                    toast.info(`${c.name} is now ${next}`);
+                    try {
+                      await adminService.updateCustomerStatus(c.id, next);
+                      addAuditLog({ actorName: 'Aditya Menon', actorRole: 'SUPER_ADMIN', action: `CUSTOMER_${next}`, entityType: 'Customer', entityId: c.id, details: `${c.name} set to ${next}` });
+                      toast.info(`${c.name} is now ${next}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to update customer status');
+                    }
                   }}
                 >
                   {c.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
@@ -128,10 +133,14 @@ export const AdminUsersPage: React.FC = () => {
                 <Button
                   size="sm"
                   variant={o.status === 'ACTIVE' ? 'danger' : 'success'}
-                  onClick={() => {
+                  onClick={async () => {
                     const next = o.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-                    updateOwner(o.id, { status: next });
-                    toast.info(`${o.businessName} set to ${next}`);
+                    try {
+                      await adminService.updateOwnerStatus(o.id, next);
+                      toast.info(`${o.businessName} set to ${next}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to update owner status');
+                    }
                   }}
                 >
                   {o.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
@@ -184,7 +193,7 @@ export const AdminUsersPage: React.FC = () => {
 };
 
 export const AdminVerificationsPage: React.FC = () => {
-  const { vehicles, owners, customers, updateVehicle, updateOwner, updateCustomer, addAuditLog } = useMockRepository();
+  const { vehicles, owners, customers, addAuditLog } = useMockRepository();
   const pendingVehicles = vehicles.filter((v) => v.approvalStatus === 'PENDING');
   const pendingOwners = owners.filter((o) => o.verificationStatus === 'PENDING');
   const pendingCustomers = customers.filter((c) => c.verificationStatus === 'PENDING');
@@ -204,15 +213,30 @@ export const AdminVerificationsPage: React.FC = () => {
                 <Button
                   size="sm"
                   variant="success"
-                  onClick={() => {
-                    updateVehicle(v.id, { approvalStatus: 'APPROVED', status: 'AVAILABLE' });
-                    addAuditLog({ actorName: 'Aditya Menon', actorRole: 'SUPER_ADMIN', action: 'APPROVE_VEHICLE', entityType: 'Vehicle', entityId: v.id, details: `Approved ${v.name}` });
-                    toast.success(`Approved ${v.name}`);
+                  onClick={async () => {
+                    try {
+                      await adminService.approveVehicle(v.id, 'APPROVED');
+                      addAuditLog({ actorName: 'Aditya Menon', actorRole: 'SUPER_ADMIN', action: 'APPROVE_VEHICLE', entityType: 'Vehicle', entityId: v.id, details: `Approved ${v.name}` });
+                      toast.success(`Approved ${v.name}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to approve vehicle');
+                    }
                   }}
                 >
                   Approve
                 </Button>
-                <Button size="sm" variant="danger" onClick={() => updateVehicle(v.id, { approvalStatus: 'REJECTED', status: 'INACTIVE' })}>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={async () => {
+                    try {
+                      await adminService.approveVehicle(v.id, 'REJECTED', 'Rejected by admin review');
+                      toast.info(`Rejected ${v.name}`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to reject vehicle');
+                    }
+                  }}
+                >
                   Reject
                 </Button>
               </div>
@@ -226,7 +250,18 @@ export const AdminVerificationsPage: React.FC = () => {
             <div key={o.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
               <p className="font-bold">{o.businessName}</p>
               <p className="text-slate-500">{o.name} • GST: {o.gstNumber}</p>
-              <Button size="sm" variant="success" onClick={() => { updateOwner(o.id, { verificationStatus: 'VERIFIED' }); toast.success(`Verified ${o.businessName}`); }}>
+              <Button
+                size="sm"
+                variant="success"
+                onClick={async () => {
+                  try {
+                    await adminService.verifyOwner(o.id, 'VERIFIED');
+                    toast.success(`Verified ${o.businessName}`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Unable to verify owner');
+                  }
+                }}
+              >
                 Verify Owner KYC
               </Button>
             </div>
@@ -239,7 +274,18 @@ export const AdminVerificationsPage: React.FC = () => {
             <div key={c.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
               <p className="font-bold">{c.name}</p>
               <p className="text-slate-500">DL: {c.drivingLicenceNumber}</p>
-              <Button size="sm" variant="success" onClick={() => { updateCustomer(c.id, { verificationStatus: 'VERIFIED' }); toast.success(`Verified ${c.name}`); }}>
+              <Button
+                size="sm"
+                variant="success"
+                onClick={async () => {
+                  try {
+                    await adminService.verifyCustomer(c.id, 'VERIFIED');
+                    toast.success(`Verified ${c.name}`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Unable to verify customer');
+                  }
+                }}
+              >
                 Approve Licence
               </Button>
             </div>
@@ -265,7 +311,7 @@ export const AdminOversightPage: React.FC = () => {
 };
 
 export const AdminPromotionsPage: React.FC = () => {
-  const { coupons, addCoupon, toggleCoupon } = useMockRepository();
+  const { coupons } = useMockRepository();
   const [code, setCode] = useState('');
   const [desc, setDesc] = useState('');
   const [val, setVal] = useState(15);
@@ -280,24 +326,26 @@ export const AdminPromotionsPage: React.FC = () => {
           <Input label="Description" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="15% off on SUV weekend trips" />
           <Input label="Discount (%)" type="number" value={val} onChange={(e) => setVal(Number(e.target.value))} />
           <Button
-            onClick={() => {
+            onClick={async () => {
               if (!code.trim()) return;
-              addCoupon({
-                id: `cpn-${Date.now()}`,
-                code,
-                description: desc || `${val}% discount`,
-                discountType: 'PERCENT',
-                discountValue: val,
-                minOrderAmount: 2000,
-                maxDiscount: 2000,
-                validUntil: '2027-06-30',
-                usageCount: 0,
-                usageLimit: 500,
-                active: true,
-              });
-              setCode('');
-              setDesc('');
-              toast.success('Coupon created');
+              try {
+                await adminService.createCoupon({
+                  id: `cpn-${Date.now()}`,
+                  code,
+                  description: desc || `${val}% discount`,
+                  discountType: 'PERCENT',
+                  discountValue: val,
+                  minOrderAmount: 2000,
+                  maxDiscount: 2000,
+                  validUntil: '2027-06-30',
+                  usageLimit: 500,
+                });
+                setCode('');
+                setDesc('');
+                toast.success('Coupon created');
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Unable to create coupon');
+              }
             }}
           >
             Publish Coupon
@@ -312,7 +360,16 @@ export const AdminPromotionsPage: React.FC = () => {
                 <p className="font-mono font-bold text-[#2563EB]">{c.code}</p>
                 <p className="text-slate-500">{c.description}</p>
               </div>
-              <Switch checked={c.active} onChange={() => toggleCoupon(c.id)} />
+              <Switch
+                checked={c.active}
+                onChange={async () => {
+                  try {
+                    await adminService.toggleCoupon(c.code);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Unable to toggle coupon');
+                  }
+                }}
+              />
             </div>
           ))}
         </Card>
@@ -322,7 +379,7 @@ export const AdminPromotionsPage: React.FC = () => {
 };
 
 export const AdminSettingsPage: React.FC = () => {
-  const { platformCommissionPercent, setCommissionRate, auditLogs } = useMockRepository();
+  const { platformCommissionPercent, auditLogs } = useMockRepository();
   const [rate, setRate] = useState(platformCommissionPercent);
   const [mfaRequired, setMfaRequired] = useState(true);
   const [strictConcurrency, setStrictConcurrency] = useState(true);
@@ -336,7 +393,16 @@ export const AdminSettingsPage: React.FC = () => {
           <Input label="Default Platform Commission (%)" type="number" value={rate} onChange={(e) => setRate(Number(e.target.value))} />
           <Switch checked={mfaRequired} onChange={setMfaRequired} label="Enforce 2FA for Staff Roles (Spring Security Ready)" />
           <Switch checked={strictConcurrency} onChange={setStrictConcurrency} label="PostgreSQL Pessimistic Booking Lock Flag" />
-          <Button onClick={() => { setCommissionRate(rate); toast.success(`Commission updated to ${rate}%`); }}>
+          <Button
+            onClick={async () => {
+              try {
+                await adminService.updateSetting('PLATFORM_COMMISSION_PERCENT', String(rate));
+                toast.success(`Commission updated to ${rate}%`);
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Unable to update commission');
+              }
+            }}
+          >
             Save Platform Settings
           </Button>
         </Card>

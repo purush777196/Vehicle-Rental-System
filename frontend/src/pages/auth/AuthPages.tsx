@@ -505,6 +505,8 @@ export const RegisterPage: React.FC = () => {
 export const ForgotPasswordPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
+  const [devToken, setDevToken] = useState<string | undefined>(undefined);
+  const [submitting, setSubmitting] = useState(false);
 
   return (
     <div className="max-w-md mx-auto px-4 py-12">
@@ -514,9 +516,14 @@ export const ForgotPasswordPage: React.FC = () => {
         {sent ? (
           <div className="space-y-3 text-sm">
             <p className="text-emerald-700 dark:text-emerald-300">
-              Simulated password reset instructions prepared for <strong>{email}</strong>.
+              Password reset instructions prepared for <strong>{email}</strong>.
             </p>
-            <Link to="/reset-password">
+            {devToken && (
+              <p className="text-xs font-mono p-2 rounded-lg bg-slate-100 dark:bg-slate-800 break-all">
+                Dev Reset Token: {devToken}
+              </p>
+            )}
+            <Link to={devToken ? `/reset-password?token=${encodeURIComponent(devToken)}` : '/reset-password'}>
               <Button className="w-full">Proceed to Reset Password UI</Button>
             </Link>
           </div>
@@ -524,14 +531,22 @@ export const ForgotPasswordPage: React.FC = () => {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await authService.requestPasswordReset(email);
-              setSent(true);
-              toast.success('Reset link simulated');
+              setSubmitting(true);
+              try {
+                const res = await authService.requestPasswordReset(email);
+                setDevToken(res.devResetTokenPreview);
+                setSent(true);
+                toast.success(res.message || 'Reset link generated');
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Unable to send reset request');
+              } finally {
+                setSubmitting(false);
+              }
             }}
             className="space-y-4"
           >
             <Input label="Registered Email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-            <Button type="submit" className="w-full">
+            <Button type="submit" loading={submitting} className="w-full">
               Send Reset Link
             </Button>
           </form>
@@ -542,8 +557,11 @@ export const ForgotPasswordPage: React.FC = () => {
 };
 
 export const ResetPasswordPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const [token, setToken] = useState(searchParams.get('token') || '');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
   return (
@@ -552,20 +570,38 @@ export const ResetPasswordPage: React.FC = () => {
         <ShieldCheck className="h-8 w-8 text-[#16A34A]" />
         <h1 className="text-xl font-extrabold">Reset Password</h1>
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (password.length < 8 || password !== confirm) {
               toast.error('Passwords must match and be at least 8 characters.');
               return;
             }
-            toast.success('Password updated in demo flow');
-            navigate('/login');
+            setSubmitting(true);
+            try {
+              const res = await authService.resetPassword(token.trim() || 'demo-token', password);
+              toast.success(res.message || 'Password updated successfully');
+              navigate('/login');
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Unable to reset password');
+            } finally {
+              setSubmitting(false);
+            }
           }}
           className="space-y-4"
         >
+          {!ENV.USE_MOCK_API && (
+            <Input
+              label="Reset Token"
+              type="text"
+              required
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="Paste your reset token"
+            />
+          )}
           <Input label="New Password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           <Input label="Confirm New Password" type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-          <Button type="submit" className="w-full">
+          <Button type="submit" loading={submitting} className="w-full">
             Update Password
           </Button>
         </form>

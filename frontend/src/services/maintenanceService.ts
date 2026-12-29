@@ -2,6 +2,7 @@ import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
 import type { MaintenanceRecord } from '../types/domain';
 import { apiClient } from './apiClient';
+import { syncDashboardFromBackend } from './backendSync';
 
 export const maintenanceService = {
   async listRecords(): Promise<MaintenanceRecord[]> {
@@ -15,6 +16,7 @@ export const maintenanceService = {
   async createRecord(record: MaintenanceRecord): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.post('/maintenance', record);
+      await syncDashboardFromBackend();
       return;
     }
     useMockRepository.getState().addMaintenance(record);
@@ -23,6 +25,7 @@ export const maintenanceService = {
   async updateRecord(id: string, patch: Partial<MaintenanceRecord>): Promise<void> {
     if (!ENV.USE_MOCK_API) {
       await apiClient.patch(`/maintenance/${id}`, patch);
+      await syncDashboardFromBackend();
       return;
     }
     useMockRepository.getState().updateMaintenance(id, patch);
