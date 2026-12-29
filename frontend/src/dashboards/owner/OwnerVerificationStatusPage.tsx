@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Card } from '../../components/ui/Card';
@@ -10,9 +11,12 @@ import { ownerService } from '../../services/ownerService';
 import type { VehicleOwner } from '../../types/domain';
 import { formatDate } from '../../utils/formatters';
 
-function getDisplayStatus(status: VehicleOwner['verificationStatus']): 'PENDING' | 'APPROVED' | 'REJECTED' {
-  if (status === 'VERIFIED') return 'APPROVED';
-  if (status === 'REJECTED') return 'REJECTED';
+function getDisplayStatus(owner: VehicleOwner) {
+  const status = owner.verificationStatus;
+  if (status === 'VERIFIED' || status === 'REJECTED') return status;
+  if (status === 'UNDER_REVIEW' || (status === 'PENDING' && owner.onboarding?.status === 'SUBMITTED')) {
+    return 'UNDER_REVIEW';
+  }
   return 'PENDING';
 }
 
@@ -70,20 +74,20 @@ export const OwnerVerificationStatusPage: React.FC = () => {
     );
   }
 
-  const displayStatus = getDisplayStatus(owner.verificationStatus);
-  const submittedDate = owner.verificationSubmittedAt || owner.onboarding?.submittedAt || owner.joinedDate;
+  const displayStatus = getDisplayStatus(owner);
+  const submittedDate = owner.onboarding?.submittedAt || owner.verificationSubmittedAt;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Verification Status"
-        subtitle="Read-only status of your DriveSphere owner verification. Only administrators can update this status."
+        subtitle="Only administrators can approve or reject your application."
         actions={<StatusBadge status={displayStatus} />}
       />
 
       <Card
         className={
-          displayStatus === 'APPROVED'
+          displayStatus === 'VERIFIED'
             ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20'
             : displayStatus === 'REJECTED'
             ? 'border-red-200 dark:border-red-900 bg-red-50/60 dark:bg-red-950/20'
@@ -91,7 +95,7 @@ export const OwnerVerificationStatusPage: React.FC = () => {
         }
       >
         <div className="flex items-start gap-3">
-          {displayStatus === 'APPROVED' ? (
+          {displayStatus === 'VERIFIED' ? (
             <CheckCircle2 className="h-6 w-6 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
           ) : displayStatus === 'REJECTED' ? (
             <XCircle className="h-6 w-6 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
@@ -100,19 +104,29 @@ export const OwnerVerificationStatusPage: React.FC = () => {
           )}
           <div className="space-y-1">
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {displayStatus === 'APPROVED'
+              {displayStatus === 'VERIFIED'
                 ? 'Account Verified'
                 : displayStatus === 'REJECTED'
                 ? 'Verification Rejected'
-                : 'Verification Pending Review'}
+                : displayStatus === 'UNDER_REVIEW' ? 'Under Review' : 'Verification Pending'}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              {displayStatus === 'APPROVED'
+              {displayStatus === 'VERIFIED'
                 ? 'Your owner account and business details have been approved by DriveSphere administrators.'
                 : displayStatus === 'REJECTED'
                 ? 'Your verification could not be approved. Please review the reason below and update your documents.'
-                : 'Your submission is in the admin review queue. You will be notified once a decision is made.'}
+                : displayStatus === 'UNDER_REVIEW'
+                ? 'Your application is awaiting an administrator’s decision.'
+                : 'Complete your onboarding details and submit them for review.'}
             </p>
+            {(displayStatus === 'REJECTED' || displayStatus === 'PENDING') && (
+              <div className="flex flex-wrap gap-4 pt-2 text-sm font-semibold text-blue-700 dark:text-blue-300">
+                <Link to="/owner/documents" className="underline">Update documents</Link>
+                <Link to="/owner/onboarding" className="underline">
+                  {displayStatus === 'REJECTED' ? 'Review and resubmit' : 'Complete onboarding'}
+                </Link>
+              </div>
+            )}
             {displayStatus === 'REJECTED' && owner.verificationRejectionReason && (
               <div className="mt-2 p-3 rounded-lg bg-red-100/70 dark:bg-red-900/40 text-sm text-red-800 dark:text-red-200 flex items-start gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
@@ -152,7 +166,7 @@ export const OwnerVerificationStatusPage: React.FC = () => {
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
             <p className="text-xs text-slate-500 dark:text-slate-400">Submission Date</p>
             <p className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
-              {formatDate(submittedDate)}
+              {submittedDate ? formatDate(submittedDate) : 'No submission date recorded'}
             </p>
           </div>
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">

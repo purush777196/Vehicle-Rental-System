@@ -212,14 +212,14 @@ public class OwnerController {
         rejectSelfApprovalAttempt(principal, draft);
 
         Map<String, Object> sanitized = new LinkedHashMap<>(draft);
-        String requestedStatus = String.valueOf(sanitized.getOrDefault("status", "IN_PROGRESS")).toUpperCase();
-        if (!Set.of("NOT_STARTED", "IN_PROGRESS", "SUBMITTED").contains(requestedStatus)) {
-            requestedStatus = "IN_PROGRESS";
+        // Only the submit endpoint can record a submission or its timestamp.
+        Map<String, Object> previous = mapper.toOwnerDto(owner).onboarding();
+        sanitized.remove("submittedAt");
+        if (previous != null && previous.get("submittedAt") != null) {
+            sanitized.put("submittedAt", previous.get("submittedAt"));
         }
-        if ("SUBMITTED".equals(requestedStatus) && !"PENDING".equalsIgnoreCase(owner.getVerificationStatus())) {
-            requestedStatus = "IN_PROGRESS";
-        }
-        sanitized.put("status", requestedStatus);
+        sanitized.put("status", previous != null && "SUBMITTED".equals(previous.get("status"))
+                && "PENDING".equals(owner.getVerificationStatus()) ? "SUBMITTED" : "IN_PROGRESS");
 
         owner.setOnboardingJson(jsonHelper.toJson(sanitized));
         ownerRepo.save(owner);
@@ -279,6 +279,7 @@ public class OwnerController {
         if (draft.get("state") != null) owner.setState(String.valueOf(draft.get("state")).trim());
         if (draft.get("pinCode") != null) owner.setPinCode(String.valueOf(draft.get("pinCode")).trim());
         owner.setVerificationStatus("PENDING");
+        owner.setVerificationRejectionReason(null);
         owner.setOnboardingJson(jsonHelper.toJson(next));
         ownerRepo.save(owner);
         return next;

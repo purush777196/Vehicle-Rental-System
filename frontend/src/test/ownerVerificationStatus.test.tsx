@@ -14,7 +14,7 @@ describe('OwnerVerificationStatusPage', () => {
     useAppStore.getState().loginAsDemoRole('VEHICLE_OWNER');
   });
 
-  it('displays Approved state for verified owner with no approve button', async () => {
+  it('displays Verified state for verified owner with no approve button', async () => {
     render(
       <MemoryRouter>
         <OwnerVerificationStatusPage />
@@ -22,7 +22,7 @@ describe('OwnerVerificationStatusPage', () => {
     );
 
     expect(await screen.findByText(/account verified/i)).toBeInTheDocument();
-    expect(screen.getAllByText('APPROVED').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('VERIFIED').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /approve|verify/i })).not.toBeInTheDocument();
   });
 
@@ -36,7 +36,7 @@ describe('OwnerVerificationStatusPage', () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText(/verification pending review/i)).toBeInTheDocument();
+    expect(await screen.findByText(/verification pending$/i)).toBeInTheDocument();
     expect(screen.getAllByText('PENDING').length).toBeGreaterThan(0);
   });
 
@@ -55,7 +55,21 @@ describe('OwnerVerificationStatusPage', () => {
 
     expect(await screen.findByText(/verification rejected/i)).toBeInTheDocument();
     expect(screen.getByText(/gst certificate expired/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /review and resubmit/i })).toHaveAttribute('href', '/owner/onboarding');
     expect(screen.getAllByText('REJECTED').length).toBeGreaterThan(0);
+  });
+
+  it('shows Under Review for a submitted application using the server date', async () => {
+    const owner = useMockRepository.getState().owners[0];
+    const result = await ownerService.getOwnerOnboarding(owner.id);
+    vi.spyOn(ownerService, 'getOwnerVerificationStatus').mockResolvedValueOnce({
+      ...owner, verificationStatus: 'PENDING',
+      onboarding: { ...result!.draft, status: 'SUBMITTED', submittedAt: '2025-03-12T12:00:00Z' },
+    });
+    render(<MemoryRouter><OwnerVerificationStatusPage /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Under Review' })).toBeInTheDocument();
+    expect(screen.getByText(/2025/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /resubmit/i })).not.toBeInTheDocument();
   });
 
   it('renders error state and retries on click', async () => {
