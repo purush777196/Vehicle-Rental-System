@@ -24,10 +24,12 @@ export const MaintenanceOverviewPage: React.FC = () => {
   const [appliedRange, setAppliedRange] = useState<{ start: string; end: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | MaintenanceStatus>('ALL');
+  const [priorityFilter, setPriorityFilter] = useState<'ALL' | MaintenancePriority>('ALL');
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredMaintenance = maintenance.filter((m) => {
     if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
+    if (priorityFilter !== 'ALL' && m.priority !== priorityFilter) return false;
     if (appliedRange) {
       const dateStr = (m.scheduledDate || '').slice(0, 10);
       if (appliedRange.start && dateStr < appliedRange.start) return false;
@@ -183,6 +185,27 @@ export const MaintenanceOverviewPage: React.FC = () => {
           {statusFilter !== 'ALL' && (
             <Button type="button" size="md" variant="outline" onClick={() => setStatusFilter('ALL')}>
               Reset Filter
+            </Button>
+          )}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+              Priority
+            </label>
+            <select
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as 'ALL' | MaintenancePriority)}
+              className="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            >
+              <option value="ALL">All Priorities</option>
+              <option value="LOW">LOW</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="HIGH">HIGH</option>
+              <option value="CRITICAL">CRITICAL</option>
+            </select>
+          </div>
+          {priorityFilter !== 'ALL' && (
+            <Button type="button" size="md" variant="outline" onClick={() => setPriorityFilter('ALL')}>
+              Clear Priority
             </Button>
           )}
           <Input
