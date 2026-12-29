@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { computeOperationsOverviewMetrics, groupPickupsByDate, isOverdueReturn } from '../utils/operationsMetrics';
 import { OperationsOverviewPage, OperationsPickupsPage } from '../dashboards/operations/OperationsPages';
 import { useMockRepository } from '../mocks/mockRepository';
@@ -98,7 +99,11 @@ describe('OperationsOverviewPage', () => {
   });
 
   it('renders empty states when there are no pickups or returns', () => {
-    render(<OperationsOverviewPage />);
+    render(
+      <MemoryRouter>
+        <OperationsOverviewPage />
+      </MemoryRouter>
+    );
 
     expect(screen.getByText('No confirmed or ready pickups in the queue.')).toBeInTheDocument();
     expect(screen.getByText('No active or pending returns at the moment.')).toBeInTheDocument();
@@ -111,7 +116,11 @@ describe('OperationsOverviewPage', () => {
       inspections: [],
     });
 
-    render(<OperationsOverviewPage />);
+    render(
+      <MemoryRouter>
+        <OperationsOverviewPage />
+      </MemoryRouter>
+    );
 
     expect(screen.getByText(/DS-1001/)).toBeInTheDocument();
     expect(screen.queryByText(/9988/)).not.toBeInTheDocument();
