@@ -9,6 +9,8 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { ENV } from '../../config/env';
+import { useOwnerOverview } from '../../services/backendSync';
 import { ownerService } from '../../services/ownerService';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
@@ -18,27 +20,27 @@ const FUEL_TYPES: FuelType[] = ['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']
 const TRANSMISSIONS: TransmissionType[] = ['MANUAL', 'AUTOMATIC', 'CVT'];
 const currentYear = new Date().getFullYear();
 
-const REG_NUMBER_REGEX = /^[A-Z]{2}[\s-]?\d{1,2}[\s-]?[A-Z]{1,3}[\s-]?\d{4}$/i;
+const REG_NUMBER_REGEX = /^(?=.*[A-Z])(?=.*[0-9])(?=(?:[ -]*[A-Z0-9]){4})[A-Z0-9 -]{4,32}$/i;
 
 const editVehicleSchema = z.object({
   category: z.enum(['CAR', 'BIKE', 'SCOOTER', 'SUV', 'LUXURY', 'ELECTRIC', 'EV', 'VAN', 'COMMERCIAL', 'PICKUP']),
-  brand: z.string().trim().min(2, 'Brand is required'),
-  model: z.string().trim().min(1, 'Model is required'),
+  brand: z.string().trim().min(2, 'Brand is required').max(80),
+  model: z.string().trim().min(1, 'Model is required').max(80),
   year: z.coerce.number().int().min(1995, 'Year must be 1995 or later').max(currentYear + 1),
   registrationNumber: z
     .string()
     .trim()
     .regex(REG_NUMBER_REGEX, 'Enter a valid registration number (e.g. KA01AB1234)'),
-  registrationDate: z.string().trim().min(1, 'Registration date is required'),
+  registrationDate: z.string().trim(),
   registrationExpiry: z.string().trim().min(1, 'Registration expiry date is required'),
-  registrationState: z.string().trim().min(2, 'Issuing state is required'),
-  registrationAuthority: z.string().trim().min(2, 'Registration authority is required'),
+  registrationState: z.string().trim().max(60),
+  registrationAuthority: z.string().trim().max(80),
   fuelType: z.enum(['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']),
   transmission: z.enum(['MANUAL', 'AUTOMATIC', 'CVT']),
   seatingCapacity: z.coerce.number().int().min(1, 'At least 1 seat').max(20, 'Max 20 seats'),
-  location: z.string().trim().min(2, 'Location is required'),
-  dailyRate: z.coerce.number().positive('Rental price must be greater than 0'),
-  description: z.string().trim().min(10, 'Description must be at least 10 characters'),
+  location: z.string().trim().min(2, 'Location is required').max(80),
+  dailyRate: z.coerce.number().positive('Rental price must be greater than 0').max(416666666.66).multipleOf(0.01),
+  description: z.string().trim(),
 });
 
 type EditVehicleFormValues = z.infer<typeof editVehicleSchema>;
@@ -47,9 +49,14 @@ export const OwnerVehicleEditPage: React.FC = () => {
   const { vehicleId } = useParams<{ vehicleId: string }>();
   const navigate = useNavigate();
   const owners = useMockRepository((s) => s.owners);
-  const vehicles = useMockRepository((s) => s.vehicles);
-  const userEmail = useAppStore((s) => s.currentUser?.email);
-  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
+  const cachedVehicles = useMockRepository((s) => s.vehicles);
+  const user = useAppStore((s) => s.currentUser);
+  const live = useOwnerOverview();
+  const snapshot = live.user === user ? live.data : undefined;
+  const owner = ENV.USE_MOCK_API
+    ? owners.find(o => o.id === user?.id || o.email.toLowerCase() === user?.email.toLowerCase())
+    : snapshot?.owner;
+  const vehicles = ENV.USE_MOCK_API ? cachedVehicles : snapshot?.vehicles ?? [];
   const vehicle: Vehicle | undefined = vehicles.find((v) => v.id === vehicleId);
 
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -58,7 +65,7 @@ export const OwnerVehicleEditPage: React.FC = () => {
     register,
     handleSubmit,
     reset,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, dirtyFields },
   } = useForm<EditVehicleFormValues>({
     resolver: zodResolver(editVehicleSchema),
     mode: 'onBlur',
@@ -72,10 +79,10 @@ export const OwnerVehicleEditPage: React.FC = () => {
         model: vehicle.model,
         year: vehicle.year,
         registrationNumber: vehicle.registrationNumber,
-        registrationDate: vehicle.registrationDate || `${vehicle.year}-01-01`,
+        registrationDate: vehicle.registrationDate || '',
         registrationExpiry: vehicle.registrationExpiry || `${vehicle.year + 15}-01-01`,
-        registrationState: vehicle.registrationState || 'Karnataka',
-        registrationAuthority: vehicle.registrationAuthority || 'RTO',
+        registrationState: vehicle.registrationState || '',
+        registrationAuthority: vehicle.registrationAuthority || '',
         fuelType: vehicle.fuelType,
         transmission: vehicle.transmission,
         seatingCapacity: vehicle.seatingCapacity,
@@ -85,6 +92,10 @@ export const OwnerVehicleEditPage: React.FC = () => {
       });
     }
   }, [vehicle, reset]);
+
+  if (!ENV.USE_MOCK_API && !snapshot) {
+    return <Card>{live.failed ? 'Unable to load vehicle details.' : 'Loading vehicle details…'}</Card>;
+  }
 
   if (!vehicle) {
     return (
@@ -122,29 +133,18 @@ export const OwnerVehicleEditPage: React.FC = () => {
   const onSubmit = async (values: EditVehicleFormValues) => {
     setSubmitError(null);
     try {
-      await ownerService.updateOwnerVehicle(owner.id, vehicle.id, {
-        category: values.category,
-        brand: values.brand,
-        model: values.model,
-        name: `${values.brand} ${values.model}`,
-        year: values.year,
-        registrationNumber: values.registrationNumber.toUpperCase(),
-        registrationDate: values.registrationDate,
-        registrationExpiry: values.registrationExpiry,
-        registrationState: values.registrationState,
-        registrationAuthority: values.registrationAuthority,
-        fuelType: values.fuelType,
-        transmission: values.transmission,
-        seatingCapacity: values.seatingCapacity,
-        city: values.location,
-        locationName: values.location,
-        description: values.description,
-        pricing: {
-          ...vehicle.pricing,
-          dailyRate: values.dailyRate,
-        },
+      const { dailyRate, location, ...details } = values;
+      const changes = Object.fromEntries(
+        Object.entries(details).filter(([key]) => dirtyFields[key as keyof EditVehicleFormValues])
+      );
+      const saved = await ownerService.updateOwnerVehicle(owner.id, vehicle.id, {
+        ...changes,
+        ...(dirtyFields.brand || dirtyFields.model ? { name: `${values.brand} ${values.model}` } : {}),
+        ...(dirtyFields.location ? { city: location, locationName: location } : {}),
+        ...(dirtyFields.dailyRate ? { pricing: { dailyRate } } : {}),
       });
-      toast.success('Vehicle updated successfully');
+      toast.success(saved.approvalStatus === 'PENDING' && vehicle.approvalStatus === 'APPROVED'
+        ? 'Vehicle updated and submitted for reverification' : 'Vehicle updated successfully');
       navigate('/owner/vehicles');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to update vehicle';
@@ -157,12 +157,7 @@ export const OwnerVehicleEditPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title={`Edit ${vehicle.name}`}
-        subtitle="Update vehicle specifications, location, and daily rental rate."
-        actions={
-          <Button variant="outline" onClick={() => navigate('/owner/vehicles')}>
-            Cancel
-          </Button>
-        }
+        subtitle="Changes to vehicle specifications or registration details require another review. Existing bookings keep their original prices."
       />
 
       {submitError && (
@@ -187,6 +182,9 @@ export const OwnerVehicleEditPage: React.FC = () => {
                 className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
                 {...register('category')}
               >
+                {!VEHICLE_CATEGORIES.some(c => c.value === vehicle.category) && (
+                  <option value={vehicle.category}>{vehicle.category}</option>
+                )}
                 {VEHICLE_CATEGORIES.map((c) => (
                   <option key={c.value} value={c.value}>{c.label}</option>
                 ))}
@@ -234,7 +232,7 @@ export const OwnerVehicleEditPage: React.FC = () => {
 
             <Input label="Seating Capacity" type="number" error={errors.seatingCapacity?.message} {...register('seatingCapacity')} />
             <Input label="Location" error={errors.location?.message} {...register('location')} />
-            <Input label="Rental Price (INR / day)" type="number" error={errors.dailyRate?.message} {...register('dailyRate')} />
+            <Input label="Rental Price (INR / day)" step="0.01" type="number" error={errors.dailyRate?.message} {...register('dailyRate')} />
           </div>
 
           <div className="space-y-1.5">
