@@ -899,6 +899,32 @@ export const MaintenanceJobsPage: React.FC = () => {
           </Button>
         }
       />
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <StatCard
+          title="Scheduled"
+          value={maintenance.filter((m) => m.status === 'SCHEDULED').length}
+          accentColor="blue"
+          icon={<CalendarRange className="h-5 w-5" />}
+        />
+        <StatCard
+          title="In Progress"
+          value={maintenance.filter((m) => m.status === 'IN_PROGRESS').length}
+          accentColor="amber"
+          icon={<Wrench className="h-5 w-5" />}
+        />
+        <StatCard
+          title="Overdue / Emergency"
+          value={maintenance.filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY').length}
+          accentColor="red"
+          icon={<AlertTriangle className="h-5 w-5" />}
+        />
+        <StatCard
+          title="Completed"
+          value={maintenance.filter((m) => m.status === 'COMPLETED').length}
+          accentColor="green"
+          icon={<CheckCircle2 className="h-5 w-5" />}
+        />
+      </div>
       {selectedIds.length > 0 && (
         <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-4 py-2 text-xs">
           <span className="font-semibold">{selectedIds.length} selected</span>
