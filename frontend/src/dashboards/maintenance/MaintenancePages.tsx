@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Activity, AlertTriangle, CalendarRange, CheckCircle2, PackageCheck, Plus, Wrench } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { maintenanceService } from '../../services/maintenanceService';
@@ -21,6 +22,7 @@ export const MaintenanceOverviewPage: React.FC = () => {
   const upcoming = maintenance.filter((m) => m.status === 'SCHEDULED').length;
   const overdue = maintenance.filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY').length;
   const completed = maintenance.filter((m) => m.status === 'COMPLETED').length;
+  const pendingRequests = maintenance.filter((m) => m.status === 'SCHEDULED' || m.status === 'IN_PROGRESS').length;
   const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
 
   return (
@@ -34,6 +36,18 @@ export const MaintenanceOverviewPage: React.FC = () => {
         <StatCard title="Completed Repairs" value={completed} accentColor="green" icon={<CheckCircle2 className="h-5 w-5" />} />
         <StatCard title="Maintenance Spend" value={formatINR(totalCost, true)} accentColor="slate" icon={<Activity className="h-5 w-5" />} />
       </div>
+
+      <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold">Maintenance Requests</h2>
+          <p className="text-xs text-slate-500">
+            {pendingRequests} pending maintenance {pendingRequests === 1 ? 'request' : 'requests'} awaiting completion.
+          </p>
+        </div>
+        <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+          View Requests
+        </Link>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card className="space-y-3">
