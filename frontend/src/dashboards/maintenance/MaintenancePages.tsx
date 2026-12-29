@@ -50,6 +50,50 @@ export const MaintenanceOverviewPage: React.FC = () => {
     setAppliedRange(null);
   };
 
+  const handleExportCsv = () => {
+    const escapeCsv = (val: string | number | undefined) => {
+      const str = String(val ?? '');
+      if (/[",\r\n]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const headers = [
+      'Vehicle',
+      'Registration',
+      'Type',
+      'Status',
+      'Scheduled Date',
+      'Technician',
+      'Estimated Cost',
+      'Actual Cost',
+    ];
+    const rows = filteredMaintenance.map((m) =>
+      [
+        m.vehicleName,
+        m.registrationNumber,
+        m.type,
+        m.status,
+        m.scheduledDate,
+        m.technicianName,
+        m.estimatedCost,
+        m.actualCost ?? '',
+      ]
+        .map(escapeCsv)
+        .join(',')
+    );
+    const csvContent = [headers.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'maintenance-report.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${filteredMaintenance.length} maintenance records.`);
+  };
+
   const inMaint = vehicles.filter((v) => v.status === 'MAINTENANCE').length;
   const upcoming = filteredMaintenance.filter((m) => m.status === 'SCHEDULED').length;
   const overdue = filteredMaintenance.filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY').length;
@@ -119,6 +163,9 @@ export const MaintenanceOverviewPage: React.FC = () => {
                 Clear Filter
               </Button>
             )}
+            <Button type="button" size="md" variant="outline" onClick={handleExportCsv}>
+              Export CSV
+            </Button>
           </div>
         </div>
       </Card>
