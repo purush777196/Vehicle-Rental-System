@@ -336,6 +336,34 @@ export const ownerService = {
     return merged;
   },
 
+  async saveVehicleImages(vehicle: Vehicle, images: { url: string; file?: File }[]): Promise<string[]> {
+    if (ENV.USE_MOCK_API) {
+      const urls = await Promise.all(images.map(({ url, file }) => {
+        if (!file) return url;
+        return new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('Unable to read image'));
+          reader.readAsDataURL(file);
+        });
+      }));
+      await this.updateOwnerVehicle(vehicle.ownerId, vehicle.id, { images: urls });
+      return urls;
+    }
+    const form = new FormData();
+    const order = images.map(img => img.file ? '' : img.url);
+    form.append('gallery', new Blob([JSON.stringify({ previous: vehicle.images, order })], { type: 'application/json' }));
+    for (const image of images) {
+      if (image.file) form.append('files', image.file);
+    }
+    const { data } = await apiClient.post<string[]>(`/vehicles/${vehicle.id}/images`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+    });
+    await syncDashboardFromBackend();
+    return data;
+  },
+
   async setVehicleArchived(
     ownerId: string,
     vehicleId: string,

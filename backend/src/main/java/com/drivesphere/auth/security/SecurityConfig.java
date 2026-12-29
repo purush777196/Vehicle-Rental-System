@@ -69,6 +69,7 @@ public class SecurityConfig {
                                 "/api/vehicles",
                                 "/api/vehicles/*",
                                 "/api/vehicles/*/availability",
+                                "/api/vehicles/*/images/*",
                                 "/api/vehicles/*/reviews",
                                 "/api/vehicles/*/similar",
                                 "/api/availability/**",

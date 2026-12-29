@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { useMockRepository } from '../../mocks/mockRepository';
 import type { Vehicle } from '../../types/domain';
 import { formatINR, cn } from '../../utils/formatters';
-import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
+import { CATEGORY_IMAGE_MAP, vehicleImageUrl } from '../../utils/vehicleImages';
 import { StatusBadge } from '../ui/StatusBadge';
 import { RatingStars } from '../ui/RatingStars';
 import { Button } from '../ui/Button';
@@ -33,7 +33,7 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({
 }) => {
   const isList = viewMode === 'list';
   const fallbackImage = CATEGORY_IMAGE_MAP[vehicle.category] || '/images/car.svg';
-  const primaryImage = vehicle.images?.[0] || fallbackImage;
+  const primaryImage = vehicleImageUrl(vehicle.images?.[0] || fallbackImage);
   const [imgSrc, setImgSrc] = useState(primaryImage);
 
   useEffect(() => {

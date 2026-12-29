@@ -244,7 +244,12 @@ public class VehicleCatalogService {
         v.setStatus(identityService.isStaffOrAdmin(principal) ? "AVAILABLE" : "PENDING_APPROVAL");
         v.setApprovalStatus(identityService.isStaffOrAdmin(principal) ? "APPROVED" : "PENDING");
         v.setApprovalSubmittedAt(LocalDate.now().toString());
-        v.setImagesJson(jsonHelper.toJson(payload.getOrDefault("images", List.of("/images/car.svg"))));
+        Object images = payload.getOrDefault("images", List.of("/images/car.svg"));
+        if (!(images instanceof List<?> initial) || initial.size() > 8 ||
+                initial.stream().anyMatch(item -> !(item instanceof String url) || !url.matches("/images/[a-zA-Z0-9_-]+[.]svg([?]v=.*)?"))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Upload vehicle photos through the gallery");
+        }
+        v.setImagesJson(jsonHelper.toJson(initial));
         v.setFeaturesJson(jsonHelper.toJson(payload.getOrDefault("features", List.of("AC", "ABS", "Airbags"))));
         v.setBlockedDatesJson(jsonHelper.toJson(payload.getOrDefault("blockedDates", List.of())));
         applyValidatedPricing(v, pricing);
@@ -299,7 +304,9 @@ public class VehicleCatalogService {
         if (patch.containsKey("insuranceStartDate")) v.setInsuranceStartDate(String.valueOf(patch.get("insuranceStartDate")));
         if (patch.containsKey("insuranceExpiry")) v.setInsuranceExpiry(String.valueOf(patch.get("insuranceExpiry")));
         if (patch.containsKey("insuranceDocumentName")) v.setInsuranceDocumentName(String.valueOf(patch.get("insuranceDocumentName")));
-        if (patch.containsKey("images")) v.setImagesJson(jsonHelper.toJson(patch.get("images")));
+        if (patch.containsKey("images") && !jsonHelper.readStringList(v.getImagesJson()).equals(patch.get("images"))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Use the vehicle gallery to update images");
+        }
         if (patch.containsKey("blockedDates")) v.setBlockedDatesJson(jsonHelper.toJson(patch.get("blockedDates")));
         if (patch.containsKey("archived")) {
             if (!(patch.get("archived") instanceof Boolean archived)) {

@@ -1,4 +1,9 @@
-import React, { useState } from 'react';
+import { ownerService } from '../../services/ownerService';
+import { ENV } from '../../config/env';
+import { useOwnerOverview } from '../../services/backendSync';
+import { vehicleImageUrl } from '../../utils/vehicleImages';
+import type { Vehicle } from '../../types/domain';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -17,18 +22,19 @@ import { useAppStore } from '../../store/appStore';
 
 const MAX_IMAGES = 8;
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const ALLOWED_EXT = /\.(jpe?g|png|webp)$/i;
-
 interface ManagedImage {
   id: string;
   url: string;
   name: string;
   isPrimary: boolean;
+  file?: File;
 }
 
 function validateImageFile(file: File): string | null {
-  if (!ALLOWED_MIME_TYPES.has(file.type) && !ALLOWED_EXT.test(file.name)) {
+  const valid = (file.type === 'image/jpeg' && /\.jpe?g$/i.test(file.name)) ||
+    (file.type === 'image/png' && /\.png$/i.test(file.name)) ||
+    (file.type === 'image/webp' && /\.webp$/i.test(file.name));
+  if (!valid || !file.size) {
     return 'Only JPG, JPEG, PNG, and WebP images are allowed.';
   }
   if (file.size > MAX_FILE_SIZE_BYTES) {
@@ -41,22 +47,17 @@ export const OwnerVehicleImagesPage: React.FC = () => {
   const { vehicleId } = useParams<{ vehicleId: string }>();
   const navigate = useNavigate();
   const owners = useMockRepository((s) => s.owners);
-  const vehicles = useMockRepository((s) => s.vehicles);
-  const userEmail = useAppStore((s) => s.currentUser?.email);
-  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
-  const vehicle = vehicles.find((v) => v.id === vehicleId);
-
-  const [images, setImages] = useState<ManagedImage[]>(() =>
-    (vehicle?.images ?? []).map((url, idx) => ({
-      id: `existing-${idx}`,
-      url,
-      name: `Image ${idx + 1}`,
-      isPrimary: idx === 0,
-    }))
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-
+  const cached = useMockRepository(s => s.vehicles);
+  const user = useAppStore(s => s.currentUser);
+  const live = useOwnerOverview();
+  const data = live.user === user ? live.data : undefined;
+  if (!ENV.USE_MOCK_API && !data) {
+    return <Card>{live.failed ? 'Unable to load vehicle images.' : 'Loading vehicle images…'}</Card>;
+  }
+  const owner = ENV.USE_MOCK_API
+    ? owners.find(o => o.id === user?.id || o.email.toLowerCase() === user?.email.toLowerCase())
+    : data?.owner;
+  const vehicle = (ENV.USE_MOCK_API ? cached : data?.vehicles)?.find(v => v.id === vehicleId);
   if (!vehicle) {
     return (
       <div className="space-y-6">
@@ -90,6 +91,56 @@ export const OwnerVehicleImagesPage: React.FC = () => {
     );
   }
 
+  return <GalleryEditor key={vehicle.id} vehicle={vehicle} />;
+};
+
+function GalleryEditor({ vehicle }: { vehicle: Vehicle }) {
+  const navigate = useNavigate();
+  const [original, setOriginal] = useState(vehicle);
+  const [images, setImages] = useState<ManagedImage[]>(() =>
+    vehicle.images.map((url, idx) => ({
+      id: `existing-${idx}`, url, name: `Image ${idx + 1}`, isPrimary: idx === 0,
+    }))
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const previews = useRef(new Set<string>());
+  useEffect(() => {
+    const urls = previews.current;
+    return () => urls.forEach(url => URL.revokeObjectURL(url));
+  }, []);
+  useEffect(() => {
+    for (const url of previews.current) {
+      if (!images.some(image => image.url === url)) {
+        URL.revokeObjectURL(url);
+        previews.current.delete(url);
+      }
+    }
+  }, [images]);
+
+  function preview(file: File) {
+    if (!URL.createObjectURL) return `memory://${file.name}`;
+    const url = URL.createObjectURL(file);
+    previews.current.add(url);
+    return url;
+  }
+
+  const changed = images.length !== original.images.length || images.some((img, i) => img.url !== original.images[i]);
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const urls = await ownerService.saveVehicleImages(original, images);
+      setOriginal({ ...original, images: urls });
+      setImages(images.map((img, i) => ({ ...img, file: undefined, url: urls[i] })));
+      toast.success('Gallery saved');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save gallery');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleAddFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setError(null);
@@ -111,19 +162,15 @@ export const OwnerVehicleImagesPage: React.FC = () => {
       }
     }
 
-    setProgress(40);
-    // Keep preview URLs in memory only (never persist large image files in localStorage)
     const added: ManagedImage[] = fileArr.map((file, idx) => ({
       id: `img-${Date.now()}-${idx}`,
-      url: typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : `memory://${file.name}`,
+      url: preview(file), file,
       name: file.name,
       isPrimary: images.length === 0 && idx === 0,
     }));
 
     setImages((prev) => [...prev, ...added]);
-    setProgress(100);
-    toast.success(`${added.length} image(s) added`);
-    setTimeout(() => setProgress(null), 500);
+
   };
 
   const handleReplace = (imageId: string, file: File | undefined) => {
@@ -135,12 +182,10 @@ export const OwnerVehicleImagesPage: React.FC = () => {
       return;
     }
     setError(null);
-    const nextUrl =
-      typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : `memory://${file.name}`;
+    const nextUrl = preview(file);
     setImages((prev) =>
-      prev.map((img) => (img.id === imageId ? { ...img, url: nextUrl, name: file.name } : img))
+      prev.map((img) => (img.id === imageId ? { ...img, file, url: nextUrl, name: file.name } : img))
     );
-    toast.success('Image replaced');
   };
 
   const handleRemove = (imageId: string) => {
@@ -151,7 +196,6 @@ export const OwnerVehicleImagesPage: React.FC = () => {
       }
       return next;
     });
-    toast.info('Image removed');
   };
 
   const handleSetPrimary = (imageId: string) => {
@@ -161,7 +205,6 @@ export const OwnerVehicleImagesPage: React.FC = () => {
       const rest = prev.filter((img) => img.id !== imageId).map((img) => ({ ...img, isPrimary: false }));
       return [{ ...target, isPrimary: true }, ...rest];
     });
-    toast.success('Primary image updated');
   };
 
   return (
@@ -175,7 +218,7 @@ export const OwnerVehicleImagesPage: React.FC = () => {
               <Upload className="h-4 w-4" />
               Upload Images
               <input
-                type="file"
+                type="file" disabled={saving}
                 multiple
                 accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                 className="hidden"
@@ -186,7 +229,8 @@ export const OwnerVehicleImagesPage: React.FC = () => {
                 }}
               />
             </label>
-            <Button variant="outline" onClick={() => navigate('/owner/vehicles')}>
+            <Button disabled={saving || !changed} onClick={save}>{saving ? 'Saving…' : 'Save Gallery'}</Button>
+            <Button variant="outline" disabled={saving} onClick={() => navigate('/owner/vehicles')}>
               Back
             </Button>
           </div>
@@ -203,16 +247,7 @@ export const OwnerVehicleImagesPage: React.FC = () => {
         </div>
       )}
 
-      {progress !== null && (
-        <div className="space-y-1">
-          <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-            Uploading... {progress}%
-          </p>
-          <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-            <div className="h-full bg-[#2563EB] transition-all" style={{ width: `${progress}%` }} />
-          </div>
-        </div>
-      )}
+      {changed && <p className="text-sm text-amber-700 dark:text-amber-300">Save the gallery to publish these changes.</p>}
 
       <Card>
         <div className="flex items-center justify-between mb-4">
@@ -237,7 +272,7 @@ export const OwnerVehicleImagesPage: React.FC = () => {
                 }`}
               >
                 <div className="relative h-36 bg-slate-200 dark:bg-slate-800">
-                  <img src={img.url} alt={img.name} className="w-full h-full object-cover" />
+                  <img src={vehicleImageUrl(img.url)} alt={img.name} className="w-full h-full object-cover" />
                   {img.isPrimary && (
                     <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#2563EB] text-white">
                       Primary
@@ -251,7 +286,7 @@ export const OwnerVehicleImagesPage: React.FC = () => {
                   <div className="flex items-center gap-1.5">
                     {!img.isPrimary && (
                       <Button
-                        type="button"
+                        type="button" disabled={saving}
                         size="sm"
                         variant="outline"
                         onClick={() => handleSetPrimary(img.id)}
@@ -266,7 +301,7 @@ export const OwnerVehicleImagesPage: React.FC = () => {
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       <input
-                        type="file"
+                        type="file" disabled={saving}
                         accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                         className="hidden"
                         onChange={(e) => {
@@ -276,7 +311,7 @@ export const OwnerVehicleImagesPage: React.FC = () => {
                       />
                     </label>
                     <Button
-                      type="button"
+                      type="button" disabled={saving}
                       size="sm"
                       variant="outline"
                       onClick={() => handleRemove(img.id)}

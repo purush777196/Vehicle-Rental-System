@@ -5,7 +5,7 @@ import { ENV } from '../../config/env';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { isApprovedActiveVehicle, vehicleService } from '../../services/vehicleService';
 import type { Vehicle } from '../../types/domain';
-import { CATEGORY_IMAGE_MAP } from '../../utils/vehicleImages';
+import { CATEGORY_IMAGE_MAP, vehicleImageUrl } from '../../utils/vehicleImages';
 import { formatINR } from '../../utils/formatters';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -295,7 +295,7 @@ export const CompareVehiclesPage: React.FC = () => {
                   <th key={v.id} className="p-4 min-w-[230px] align-top">
                     <div className="relative rounded-xl overflow-hidden bg-slate-900 mb-2.5 h-32">
                       <img
-                        src={v.images[0] || CATEGORY_IMAGE_MAP[v.category]}
+                        src={vehicleImageUrl(v.images[0] || CATEGORY_IMAGE_MAP[v.category])}
                         alt={v.name}
                         onError={(e) => {
                           e.currentTarget.src = CATEGORY_IMAGE_MAP[v.category] || '/images/car.svg';
