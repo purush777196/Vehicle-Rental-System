@@ -1,3 +1,4 @@
+import { create } from 'zustand';
 import { ENV } from '../config/env';
 import type { UserRole } from '../config/roles';
 import { useMockRepository } from '../mocks/mockRepository';
@@ -26,6 +27,13 @@ import type {
   VehicleReview,
 } from '../types/domain';
 import { apiClient } from './apiClient';
+
+// Keep the authenticated snapshot separate from the public vehicle catalog.
+export const useOwnerOverview = create<{
+  user: ReturnType<typeof useAppStore.getState>['currentUser'];
+  data?: { owner: VehicleOwner; vehicles: Vehicle[]; bookings: Booking[]; payments: PaymentTransaction[] };
+  failed?: boolean;
+}>(() => ({ user: null }));
 
 let activeSyncPromise: Promise<void> | null = null;
 
@@ -129,6 +137,7 @@ export async function syncDashboardFromBackend(explicitRole?: UserRole): Promise
       }
 
       if (role === 'VEHICLE_OWNER') {
+        useOwnerOverview.setState({ user: currentUser, data: undefined, failed: false });
         const ownerRes = await apiClient.get<VehicleOwner>('/owners/me/profile');
         const owner = ownerRes.data;
         const [vehRes, bkgRes, payRes, maintRes, notifRes] = await Promise.allSettled([
@@ -139,6 +148,15 @@ export async function syncDashboardFromBackend(explicitRole?: UserRole): Promise
           apiClient.get<AppNotification[]>('/notifications'),
         ]);
 
+        if (useAppStore.getState().currentUser !== currentUser) return;
+        if (vehRes.status === 'fulfilled' && bkgRes.status === 'fulfilled') {
+          useOwnerOverview.setState({ data: {
+            owner, vehicles: vehRes.value.data, bookings: bkgRes.value.data,
+            payments: payRes.status === 'fulfilled' ? payRes.value.data : [],
+          } });
+        } else {
+          useOwnerOverview.setState({ failed: true });
+        }
         useMockRepository.setState((prev) => ({
           owners: [owner],
           vehicles: vehRes.status === 'fulfilled' ? vehRes.value.data : prev.vehicles,
@@ -208,6 +226,11 @@ export async function syncDashboardFromBackend(explicitRole?: UserRole): Promise
             ? Number(settingsRes.value.data.PLATFORM_COMMISSION_PERCENT)
             : prev.platformCommissionPercent,
       }));
+    } catch (error) {
+      if (role !== 'VEHICLE_OWNER') throw error;
+      if (useAppStore.getState().currentUser === currentUser) {
+        useOwnerOverview.setState({ user: currentUser, failed: true, data: undefined });
+      }
     } finally {
       activeSyncPromise = null;
     }

@@ -16,6 +16,9 @@ import { ownerService } from '../../services/ownerService';
 import { useAppStore } from '../../store/appStore';
 import type { Booking, Vehicle, VehicleCategory } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
+import { ENV } from '../../config/env';
+import { syncDashboardFromBackend, useOwnerOverview } from '../../services/backendSync';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { StatCard } from '../../components/ui/StatCard';
 import { Card } from '../../components/ui/Card';
 import { ChartCard } from '../../components/charts/ChartCard';
@@ -30,21 +33,35 @@ import { getVehicleGalleryImages } from '../../utils/vehicleImages';
 import { formatDate, formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
-const OWNER_CHART_DATA = [
-  { month: 'Jul', earnings: 64000 },
-  { month: 'Aug', earnings: 72000 },
-  { month: 'Sep', earnings: 69000 },
-  { month: 'Oct', earnings: 88000 },
-  { month: 'Nov', earnings: 94000 },
-  { month: 'Dec', earnings: 108500 },
-];
-
 export const OwnerOverviewPage: React.FC = () => {
-  const { vehicles, bookings, owners } = useMockRepository();
-  const userEmail = useAppStore((s) => s.currentUser?.email);
-  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
+  const repo = useMockRepository();
+  const user = useAppStore((s) => s.currentUser);
+  const live = useOwnerOverview();
+  const authorized = user?.role === 'VEHICLE_OWNER';
+  const data = ENV.USE_MOCK_API ? repo : live.data;
+  if (authorized && !ENV.USE_MOCK_API && (live.user !== user || !data)) {
+    if (live.user === user && live.failed) {
+      return <Card><p>Unable to load dashboard statistics.</p>
+        <Button onClick={() => void syncDashboardFromBackend()}>Retry</Button>
+      </Card>;
+    }
+    return (
+      <div role="status" aria-label="Loading dashboard statistics" className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28 rounded-2xl" />)}
+      </div>
+    );
+  }
+  const owner = authorized && ENV.USE_MOCK_API
+    ? repo.owners.find((o) => o.id === user.id || o.email.toLowerCase() === user.email.toLowerCase())
+    : authorized ? live.data?.owner : undefined;
+  const vehicles = data?.vehicles ?? [];
+  const bookings = data?.bookings ?? [];
+  const payments = data?.payments ?? [];
   const myVehicles = owner ? vehicles.filter((v) => v.ownerId === owner.id && !v.archived) : [];
   const myBookings = owner ? bookings.filter((b) => b.ownerId === owner.id) : [];
+  const availableVehicles = myVehicles.filter((v) => v.status === 'AVAILABLE' && v.approvalStatus === 'APPROVED');
+  const activeRentals = myBookings.filter((b) => b.status === 'ACTIVE' || b.status === 'RETURN_PENDING');
+  const completedBookings = myBookings.filter((b) => b.status === 'COMPLETED');
   const today = new Date().toISOString().slice(0, 10);
   const pendingRequests = myBookings.filter((b) => b.status === 'PENDING');
   const upcomingBookings = myBookings.filter(
@@ -61,6 +78,14 @@ export const OwnerOverviewPage: React.FC = () => {
     );
   }
 
+  const monthly = new Map<string, number>();
+  for (const payment of payments) {
+    if (payment.ownerId !== owner.id || payment.status !== 'SUCCESS' || payment.type !== 'OWNER_PAYOUT') continue;
+    const month = payment.createdAt.slice(0, 7);
+    monthly.set(month, (monthly.get(month) ?? 0) + payment.amount);
+  }
+  const payouts = [...monthly.keys()].sort().slice(-6).map(month => ({ month, earnings: monthly.get(month) }));
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -68,28 +93,38 @@ export const OwnerOverviewPage: React.FC = () => {
         subtitle={`Partner: ${owner.name} • Acceptance Rate: ${owner.acceptanceRate}%`}
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
         <StatCard title="Total Vehicles" value={myVehicles.length} icon={<CarFront className="h-5 w-5" />} />
-        <StatCard title="Active Vehicles" value={activeVehicles} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
-        <StatCard title="Pending Vehicles" value={pendingVehicles} accentColor="amber" icon={<ClipboardList className="h-5 w-5" />} />
-        <StatCard title="Total Bookings" value={myBookings.length} accentColor="blue" icon={<ClipboardList className="h-5 w-5" />} />
-        <StatCard title="Upcoming Bookings" value={upcomingBookings.length} accentColor="slate" icon={<CarFront className="h-5 w-5" />} />
-        <StatCard title="Total Earnings" value={formatINR(owner.totalEarnings, true)} accentColor="green" icon={<IndianRupee className="h-5 w-5" />} />
-        <StatCard title="Pending Payout" value={formatINR(owner.pendingPayout)} accentColor="amber" icon={<Wallet className="h-5 w-5" />} />
+        <StatCard title="Available Vehicles" value={availableVehicles.length} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
+        <StatCard title="Active Rentals" value={activeRentals.length} icon={<CarFront className="h-5 w-5" />} />
+        <StatCard title="Pending Bookings" value={pendingRequests.length} accentColor="amber" icon={<ClipboardList className="h-5 w-5" />} />
+        <StatCard title="Completed Bookings" value={completedBookings.length} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
+        <StatCard title="Total Earnings" value={formatINR(owner.totalEarnings ?? 0)} accentColor="green" icon={<IndianRupee className="h-5 w-5" />} />
       </div>
+      {!myVehicles.length && !myBookings.length && <Card>No vehicles or bookings yet.</Card>}
+      <details>
+        <summary className="cursor-pointer text-sm font-semibold">More fleet and payout statistics</summary>
+        <div className="mt-3 grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          <StatCard title="Active Vehicles" value={activeVehicles} accentColor="green" icon={<CheckCircle className="h-5 w-5" />} />
+          <StatCard title="Pending Vehicles" value={pendingVehicles} accentColor="amber" icon={<ClipboardList className="h-5 w-5" />} />
+          <StatCard title="Total Bookings" value={myBookings.length} accentColor="blue" icon={<ClipboardList className="h-5 w-5" />} />
+          <StatCard title="Upcoming Bookings" value={upcomingBookings.length} accentColor="slate" icon={<CarFront className="h-5 w-5" />} />
+          <StatCard title="Pending Payout" value={formatINR(owner.pendingPayout)} accentColor="amber" icon={<Wallet className="h-5 w-5" />} />
+        </div>
+      </details>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7">
-          <ChartCard title="Monthly Vehicle Earnings (INR)" subtitle="Net owner share after platform commission">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={OWNER_CHART_DATA}>
+          <ChartCard title="Monthly Payouts (INR)" subtitle="Successful owner payouts">
+            {!payouts.length ? <p className="text-sm text-slate-500">No completed payouts yet.</p> : <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={payouts}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#33415533" />
                 <XAxis dataKey="month" fontSize={12} />
                 <YAxis fontSize={12} tickFormatter={(v) => `₹${v / 1000}k`} />
                 <Tooltip formatter={(val: number) => formatINR(val)} />
                 <Bar dataKey="earnings" fill="#2563EB" radius={[6, 6, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ResponsiveContainer>}
           </ChartCard>
         </div>
 
