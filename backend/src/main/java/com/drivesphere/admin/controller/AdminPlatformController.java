@@ -255,7 +255,6 @@ public class AdminPlatformController {
         OwnerProfileEntity o = ownerRepo.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Owner not found"));
         String status = body.getOrDefault("status", "ACTIVE").toUpperCase();
-        o.setStatus(status);
         OwnerProfileEntity saved = ownerRepo.save(o);
         if (o.getUserId() != null) {
             userRepo.findById(o.getUserId()).ifPresent(u -> {

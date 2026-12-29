@@ -44,6 +44,49 @@ class DriveSphereWorkflowIntegrationTest {
     }
 
     @Test
+    @org.springframework.test.context.jdbc.Sql("/db/migration/V5__owner_document_files.sql")
+    @org.springframework.test.context.jdbc.Sql(statements = "DROP TABLE owner_document_files", executionPhase = org.springframework.test.context.jdbc.Sql.ExecutionPhase.AFTER_TEST_METHOD)
+    void ownerDocuments() throws Exception {
+        String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String admin = "Bearer " + login("aditya.menon@drivesphere.in", "DriveSphere@123");
+        String path = "/api/owners/own-01/documents";
+        var pdf = new org.springframework.mock.web.MockMultipartFile("file", "pan.pdf", "application/pdf", "%PDF-1.7".getBytes());
+        var fake = new org.springframework.mock.web.MockMultipartFile("file", "pan.pdf", "application/pdf", "invalid".getBytes());
+        mockMvc.perform(multipart(path).file(fake).param("category", "IDENTITY").param("documentType", "PAN Card")
+                .header("Authorization", owner)).andExpect(status().isBadRequest());
+        var oversized = new org.springframework.mock.web.MockMultipartFile("file", "pan.pdf", "application/pdf",
+                new byte[5 * 1024 * 1024 + 1]);
+        mockMvc.perform(multipart(path).file(oversized).param("category", "IDENTITY").param("documentType", "PAN Card")
+                .header("Authorization", owner)).andExpect(status().isBadRequest());
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + login("aarav.sharma@example.in", "DriveSphere@123")))
+                .andExpect(status().isForbidden());
+        var result = mockMvc.perform(multipart(path).file(pdf).param("category", "IDENTITY").param("documentType", "PAN Card")
+                .header("Authorization", owner)).andExpect(status().isOk()).andReturn();
+        String id = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
+        String url = path + "/" + id;
+        mockMvc.perform(get(url.replace("own-01", "own-02")).header("Authorization", owner)).andExpect(status().isForbidden());
+        var download = mockMvc.perform(get(url).header("Authorization", admin)).andExpect(status().isOk()).andReturn();
+        assertArrayEquals(pdf.getBytes(), download.getResponse().getContentAsByteArray());
+        String review = objectMapper.writeValueAsString(Map.of("status", "APPROVED", "uploadedAt",
+                objectMapper.readTree(result.getResponse().getContentAsString()).get("uploadedAt").asText()));
+        mockMvc.perform(patch(url + "/verification").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content(review)).andExpect(status().isForbidden());
+        mockMvc.perform(patch(url + "/verification").header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content(review)).andExpect(status().isOk());
+        var jpg = new org.springframework.mock.web.MockMultipartFile("file", "pan.jpg", "image/jpeg",
+                java.util.HexFormat.of().parseHex("ffd8ffe0ffd9"));
+        var replaced = mockMvc.perform(multipart(url).file(jpg).param("category", "IDENTITY").param("documentType", "PAN Card")
+                .header("Authorization", owner)).andExpect(status().isOk()).andReturn();
+        assertEquals("PENDING", objectMapper.readTree(replaced.getResponse().getContentAsString()).get("status").asText());
+        mockMvc.perform(patch(url + "/verification").header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content(review)).andExpect(status().isConflict());
+        assertArrayEquals(jpg.getBytes(), mockMvc.perform(get(url).header("Authorization", owner))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        mockMvc.perform(delete(url).header("Authorization", owner)).andExpect(status().is2xxSuccessful());
+        mockMvc.perform(get(url).header("Authorization", admin)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void rbacAndOwnershipChecksAreEnforced() throws Exception {
         String customerToken = login("aarav.sharma@example.in", "DriveSphere@123");
         String otherCustomerToken = login("priya.nair@example.in", "DriveSphere@123");

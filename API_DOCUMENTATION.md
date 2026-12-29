@@ -52,6 +52,9 @@ Content-Type: `application/json` (except multipart uploads)
 - `GET|PUT /api/owners/{ownerId}/profile` & `/me/profile`
 - `GET /api/owners/{ownerId}/onboarding`, `PUT /api/owners/{ownerId}/onboarding`, `POST /api/owners/{ownerId}/onboarding/submit`
 - `GET /api/owners/{ownerId}/documents`, `POST /api/owners/{ownerId}/documents`, `POST /api/owners/{ownerId}/documents/{replaceDocId}`, `DELETE /api/owners/{ownerId}/documents/{docId}`
+  - Only the profile owner and super admins can access these routes. Upload multipart fields `category`, `documentType` and `file` (PDF, JPG/JPEG or PNG, up to 5 MiB). Replacement resets both verification states to pending.
+  - `GET /api/owners/{ownerId}/documents/{docId}` downloads the private attachment. Flyway V5 stores bytes in PostgreSQL. Older metadata-only records need a replacement upload before download.
+  - Super admins can use `PATCH /api/owners/{ownerId}/documents/{docId}/verification` with the exact `uploadedAt` from the reviewed list entry, `status` (APPROVED or REJECTED), and optional rejection `reason`. A stale timestamp returns 409. Owner approval remains separate.
 - `GET /api/owners/{ownerId}/verification` & `/verification-status`
 - `GET /api/owners/{ownerId}/vehicles`, `PUT /api/owners/{ownerId}/vehicles/{vehicleId}`, `PATCH /api/owners/{ownerId}/vehicles/{vehicleId}/archive`, `GET /api/owners/{ownerId}/vehicles/{vehicleId}/approval-status`
 
