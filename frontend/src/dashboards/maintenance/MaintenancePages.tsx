@@ -37,6 +37,12 @@ export const MaintenanceOverviewPage: React.FC = () => {
   )
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => b.count - a.count);
+  const repairWorkflowCounts = (
+    ['SCHEDULED', 'IN_PROGRESS', 'OVERDUE', 'EMERGENCY', 'COMPLETED'] as const
+  ).map((status) => ({
+    status,
+    count: maintenance.filter((m) => m.status === status).length,
+  }));
   const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
 
   return (
@@ -139,6 +145,26 @@ export const MaintenanceOverviewPage: React.FC = () => {
             ))}
           </div>
         )}
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Repair Workflow</h2>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View Repairs
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+          {repairWorkflowCounts.map((item) => (
+            <div
+              key={item.status}
+              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 flex flex-col items-start gap-2"
+            >
+              <StatusBadge status={item.status} />
+              <span className="text-lg font-extrabold">{item.count}</span>
+            </div>
+          ))}
+        </div>
       </Card>
     </div>
   );
