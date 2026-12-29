@@ -5,6 +5,7 @@ import {
   CalendarPlus,
   Car,
   Clock,
+  Copy,
   Heart,
   IndianRupee,
   Mail,
@@ -12,8 +13,10 @@ import {
   Pencil,
   Phone,
   ShieldCheck,
+  Tag,
   XCircle,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { ENV } from '../../config/env';
 import { favoriteService } from '../../services/favoriteService';
 import { getEffectiveVerificationStatus, userService } from '../../services/userService';
@@ -27,12 +30,17 @@ import { Button } from '../../components/ui/Button';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { PageHeader } from '../../components/common/PageHeader';
 import { VehicleCard } from '../../components/common/VehicleCard';
-import { formatDateTime, formatINR } from '../../utils/formatters';
+import { formatDate, formatDateTime, formatINR } from '../../utils/formatters';
 
 export const CustomerOverviewPage: React.FC = () => {
   const currentUser = useAppStore((s) => s.currentUser);
-  const { bookings, customers, vehicles, favoriteVehicleIds, toggleCompare, compareVehicleIds } =
+  const { bookings, coupons, customers, vehicles, favoriteVehicleIds, toggleCompare, compareVehicleIds } =
     useMockRepository();
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const availableOffers = coupons
+    .filter((c) => c.active && c.validUntil >= todayKey && c.usageCount < c.usageLimit)
+    .slice(0, 3);
 
   const favoriteVehicles = Array.from(new Set(favoriteVehicleIds))
     .map((id) => vehicles.find((v) => v.id === id))
@@ -219,6 +227,58 @@ export const CustomerOverviewPage: React.FC = () => {
             ))}
           </div>
         </Card>
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <Tag className="h-5 w-5 text-[#2563EB]" /> Available Offers
+          </h2>
+          <Link to="/customer/offers" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View all offers & usage history →
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {availableOffers.map((coupon) => (
+            <Card key={coupon.id} className="flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-extrabold px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-[#2563EB]">
+                    {coupon.code}
+                  </span>
+                  <span className="text-xs font-bold text-[#16A34A]">
+                    {coupon.discountType === 'PERCENT'
+                      ? `${coupon.discountValue}% OFF`
+                      : `${formatINR(coupon.discountValue)} OFF`}
+                  </span>
+                </div>
+                <p className="text-xs font-medium text-slate-700 dark:text-slate-200">{coupon.description}</p>
+                <p className="text-[11px] text-slate-500">
+                  Min {formatINR(coupon.minOrderAmount)} • Expires {formatDate(coupon.validUntil)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Copy className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    navigator.clipboard?.writeText(coupon.code);
+                    toast.success(`Copied coupon ${coupon.code}`);
+                  }}
+                >
+                  Copy
+                </Button>
+                <Link to={`/customer/book?coupon=${encodeURIComponent(coupon.code)}`} className="flex-1">
+                  <Button size="sm" className="w-full">
+                    Apply Offer
+                  </Button>
+                </Link>
+              </div>
+            </Card>
+          ))}
+        </div>
       </div>
 
       <div className="space-y-4">

@@ -639,6 +639,21 @@ export interface Coupon {
   usageCount: number;
   usageLimit: number;
   active: boolean;
+  eligibleCategories?: VehicleCategory[];
+  singleUsePerCustomer?: boolean;
+}
+
+export interface CouponUsageRecord {
+  id: string;
+  couponId: string;
+  couponCode: string;
+  customerId: string;
+  bookingId: string;
+  bookingRef: string;
+  discountAmount: number;
+  originalAmount: number;
+  finalAmount: number;
+  usedAt: string;
 }
 
 export interface AuditLog {
