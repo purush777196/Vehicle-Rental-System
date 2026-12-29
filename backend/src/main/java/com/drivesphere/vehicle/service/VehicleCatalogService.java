@@ -1,5 +1,6 @@
 package com.drivesphere.vehicle.service;
 
+import com.drivesphere.auth.model.Role;
 import com.drivesphere.auth.security.IdentityService;
 import com.drivesphere.auth.security.UserPrincipal;
 import com.drivesphere.booking.model.BookingEntity;
@@ -164,7 +165,8 @@ public class VehicleCatalogService {
     }
 
     public AvailabilityCheckResponse checkAvailabilityInternal(VehicleEntity v, Instant start, Instant end, String excludeBookingId) {
-        if (v.isArchived() || !"APPROVED".equalsIgnoreCase(v.getApprovalStatus())
+        if (v.isArchived()) return new AvailabilityCheckResponse(false, null, "Vehicle is archived");
+        if (!"APPROVED".equalsIgnoreCase(v.getApprovalStatus())
                 || "INACTIVE".equalsIgnoreCase(v.getStatus())
                 || "PENDING_APPROVAL".equalsIgnoreCase(v.getStatus())
                 || "MAINTENANCE".equalsIgnoreCase(v.getStatus())) {
@@ -256,7 +258,8 @@ public class VehicleCatalogService {
 
     @Transactional
     public VehicleDto updateVehicle(String id, Map<String, Object> patch, UserPrincipal principal) {
-        VehicleEntity v = vehicleRepository.findById(id)
+        // Serialize archival with booking creation and confirmation on the same vehicle row.
+        VehicleEntity v = vehicleRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle not found"));
         enforceVehicleMutationAccess(v, principal);
 
@@ -298,7 +301,20 @@ public class VehicleCatalogService {
         if (patch.containsKey("insuranceDocumentName")) v.setInsuranceDocumentName(String.valueOf(patch.get("insuranceDocumentName")));
         if (patch.containsKey("images")) v.setImagesJson(jsonHelper.toJson(patch.get("images")));
         if (patch.containsKey("blockedDates")) v.setBlockedDatesJson(jsonHelper.toJson(patch.get("blockedDates")));
-        if (patch.containsKey("archived")) v.setArchived(Boolean.parseBoolean(String.valueOf(patch.get("archived"))));
+        if (patch.containsKey("archived")) {
+            if (!(patch.get("archived") instanceof Boolean archived)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "archived must be true or false");
+            }
+            if (archived != v.isArchived()) {
+                if (principal.role() != Role.VEHICLE_OWNER && principal.role() != Role.SUPER_ADMIN) {
+                    throw new ApiException(HttpStatus.FORBIDDEN, "Only the owner or administrator can archive or restore a vehicle");
+                }
+                if (archived && bookingRepository.blocksArchival(id, Instant.now())) {
+                    throw new ApiException(HttpStatus.CONFLICT, "Cannot archive a vehicle with an active rental or upcoming confirmed booking");
+                }
+                v.setArchived(archived);
+            }
+        }
         if (patch.containsKey("status")) {
             String nextStatus = String.valueOf(patch.get("status")).toUpperCase();
             if ("APPROVED".equalsIgnoreCase(v.getApprovalStatus()) || identityService.isStaffOrAdmin(principal)) {

@@ -492,7 +492,10 @@ public class OwnerController {
         if (!v.getOwnerId().equals(owner.getId()) && !identityService.isStaffOrAdmin(principal)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Not authorized to archive another owner's vehicle");
         }
-        return catalogService.updateVehicle(vehicleId, Map.of("archived", body.getOrDefault("archived", true)), principal);
+        if (!(body.get("archived") instanceof Boolean archived)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Specify archived as true or false");
+        }
+        return catalogService.updateVehicle(vehicleId, Map.of("archived", archived), principal);
     }
 
     private OwnerProfileEntity resolveAuthorizedOwner(UserPrincipal principal, String ownerId) {

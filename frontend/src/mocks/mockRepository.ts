@@ -409,7 +409,7 @@ export const useMockRepository = create<MockRepositoryState>()(
       archiveVehicle: (vehicleId, archived) =>
         set((state) => ({
           vehicles: state.vehicles.map((v) =>
-            v.id === vehicleId ? { ...v, archived, status: archived ? 'INACTIVE' : 'AVAILABLE' } : v
+            v.id === vehicleId ? { ...v, archived } : v
           ),
         })),
 
@@ -442,6 +442,9 @@ export const useMockRepository = create<MockRepositoryState>()(
       },
 
       createBooking: (booking) => {
+        if (get().vehicles.some(v => v.id === booking.vehicleId && v.archived)) {
+          return { ok: false, error: 'Vehicle is archived.' };
+        }
         const duplicate = get().bookings.find(
           (b) =>
             b.vehicleId === booking.vehicleId &&
@@ -697,6 +700,10 @@ export const useMockRepository = create<MockRepositoryState>()(
       transitionBookingStatus: (bookingId, nextStatus, actor, note) => {
         const booking = get().bookings.find((b) => b.id === bookingId);
         if (!booking) return { ok: false, error: 'Booking not found.' };
+        if (['CONFIRMED', 'READY_FOR_PICKUP', 'ACTIVE'].includes(nextStatus) &&
+            get().vehicles.some(v => v.id === booking.vehicleId && v.archived)) {
+          return { ok: false, error: 'Vehicle is archived.' };
+        }
         const allowed = VALID_BOOKING_TRANSITIONS[booking.status] ?? [];
         if (!allowed.includes(nextStatus)) {
           return {

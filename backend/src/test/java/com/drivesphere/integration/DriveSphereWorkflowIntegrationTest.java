@@ -44,6 +44,48 @@ class DriveSphereWorkflowIntegrationTest {
     }
 
     @Test
+    void ownerVehicleArchival(@Autowired com.drivesphere.finance.repository.PaymentRepository payments) throws Exception {
+        String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String second = "Bearer " + login("karan.singhania@example.in", "DriveSphere@123");
+        String customer = "Bearer " + login("aarav.sharma@example.in", "DriveSphere@123");
+        String fleet = "/api/owners/own-01/vehicles/";
+        String archive = objectMapper.writeValueAsString(Map.of("archived", true));
+        String restore = objectMapper.writeValueAsString(Map.of("archived", false));
+        for (String id : java.util.List.of("veh-001", "veh-002")) {
+            mockMvc.perform(patch(fleet + id + "/archive").header("Authorization", owner)
+                    .contentType(MediaType.APPLICATION_JSON).content(archive)).andExpect(status().isConflict());
+        }
+        mockMvc.perform(put(fleet + "veh-001").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content(archive)).andExpect(status().isConflict());
+        String url = "/api/owners/own-02/vehicles/veh-003/archive";
+        for (String body : java.util.List.of(archive, restore)) {
+            mockMvc.perform(patch(url).header("Authorization", owner)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        }
+        var history = mockMvc.perform(get("/api/bookings").header("Authorization", second))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(history.contains("bkg-003"));
+        var amount = payments.findById("pay-003").orElseThrow().getAmount();
+        mockMvc.perform(patch(url).header("Authorization", second)
+                .contentType(MediaType.APPLICATION_JSON).content(archive)).andExpect(status().isOk());
+        String vehicle = "/api/vehicles/veh-003";
+        mockMvc.perform(get(vehicle).header("Authorization", customer)).andExpect(status().isNotFound());
+        var catalog = mockMvc.perform(get("/api/vehicles").header("Authorization", customer))
+                .andExpect(status().isOk()).andReturn();
+        assertFalse(catalog.getResponse().getContentAsString().contains("veh-003"));
+        mockMvc.perform(post("/api/bookings").header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(Map.of(
+                        "vehicleId", "veh-003", "pickupDate", Instant.now().plus(10, ChronoUnit.DAYS).toString(),
+                        "returnDate", Instant.now().plus(12, ChronoUnit.DAYS).toString())))).andExpect(status().isConflict());
+        assertEquals(history, mockMvc.perform(get("/api/bookings").header("Authorization", second))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(amount, payments.findById("pay-003").orElseThrow().getAmount());
+        mockMvc.perform(patch(url).header("Authorization", second)
+                .contentType(MediaType.APPLICATION_JSON).content(restore)).andExpect(status().isOk());
+        mockMvc.perform(get(vehicle).header("Authorization", customer)).andExpect(status().isOk());
+    }
+
+    @Test
     @org.springframework.transaction.annotation.Transactional
     void ownerVehicleEditing() throws Exception {
         String token = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");

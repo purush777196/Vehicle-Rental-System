@@ -195,6 +195,7 @@ export const OwnerVehiclesPage: React.FC = () => {
   const user = useAppStore((s) => s.currentUser);
   const owner = owners.find(o => o.id === user?.id || o.email.toLowerCase() === user?.email.toLowerCase());
   const [archiveTarget, setArchiveTarget] = useState<Vehicle | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [archiving, setArchiving] = useState(false);
   if (!owner) return <Card>No owner profile found.</Card>;
   const myVehicles = vehicles.filter(v => v.ownerId === owner.id);
@@ -216,7 +217,7 @@ export const OwnerVehiclesPage: React.FC = () => {
     { key: 'cat', header: 'Category', render: (v) => <span className="text-xs font-semibold">{v.category}</span> },
     { key: 'rate', header: 'Daily Rate', render: (v) => <span className="font-bold">{formatINR(v.pricing.dailyRate)}</span> },
     { key: 'approval', header: 'Approval', render: (v) => <StatusBadge status={v.approvalStatus} /> },
-    { key: 'status', header: 'Status', render: (v) => <StatusBadge status={v.status} /> },
+    { key: 'status', header: 'Status', render: (v) => <StatusBadge status={v.archived ? 'ARCHIVED' : v.status} /> },
     {
       key: 'actions',
       header: 'Actions',
@@ -245,7 +246,7 @@ export const OwnerVehiclesPage: React.FC = () => {
             size="sm"
             variant="ghost"
             leftIcon={<Archive className="h-3.5 w-3.5" />}
-            onClick={() => setArchiveTarget(v)}
+            onClick={() => { setArchiveError(null); setArchiveTarget(v); }}
           >
             {v.archived ? 'Restore' : 'Archive'}
           </Button>
@@ -282,8 +283,9 @@ export const OwnerVehiclesPage: React.FC = () => {
           <p className="text-sm text-slate-600 dark:text-slate-300">
             {archiveTarget?.archived
               ? `Restore ${archiveTarget.name} to your active listings?`
-              : `Archive ${archiveTarget?.name}? It will be hidden from active listings while preserving all vehicle and booking history.`}
+              : `Archive ${archiveTarget?.name}? Customers will no longer see or book this vehicle. Booking and payment history will be preserved.`}
           </p>
+          {archiveError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{archiveError}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setArchiveTarget(null)} disabled={archiving}>
               Cancel
@@ -292,6 +294,7 @@ export const OwnerVehiclesPage: React.FC = () => {
               disabled={archiving}
               onClick={async () => {
                 if (!archiveTarget) return;
+                setArchiveError(null);
                 setArchiving(true);
                 try {
                   const nextArchived = !archiveTarget.archived;
@@ -299,7 +302,7 @@ export const OwnerVehiclesPage: React.FC = () => {
                   toast.success(nextArchived ? 'Vehicle archived' : 'Vehicle restored');
                   setArchiveTarget(null);
                 } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Failed to update vehicle');
+                  setArchiveError(err instanceof Error ? err.message : 'Failed to update vehicle');
                 } finally {
                   setArchiving(false);
                 }
