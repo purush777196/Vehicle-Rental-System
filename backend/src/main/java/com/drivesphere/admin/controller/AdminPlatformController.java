@@ -299,9 +299,12 @@ public class AdminPlatformController {
     ) {
         OwnerProfileEntity o = ownerRepo.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Owner not found"));
-        String status = body.getOrDefault("verificationStatus", "VERIFIED").toUpperCase();
+        String status = body.get("verificationStatus");
+        if (!"VERIFIED".equals(status) && !"REJECTED".equals(status)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Specify VERIFIED or REJECTED");
+        }
         o.setVerificationStatus(status);
-        o.setVerificationRejectionReason(body.get("reason"));
+        o.setVerificationRejectionReason("REJECTED".equals(status) ? body.get("reason") : null);
         if (o.getOnboardingJson() != null && !o.getOnboardingJson().isBlank()) {
             try {
                 com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();

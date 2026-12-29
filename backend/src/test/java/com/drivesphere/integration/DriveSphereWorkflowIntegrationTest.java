@@ -568,6 +568,29 @@ class DriveSphereWorkflowIntegrationTest {
                 .andReturn();
         assertEquals("SUBMITTED", objectMapper.readTree(submitRes.getResponse().getContentAsString()).get("status").asText());
 
+        String decision = "/api/admin/owners/own-01/verify";
+        String rejection = objectMapper.writeValueAsString(Map.of("verificationStatus", "REJECTED", "reason", "Update GST"));
+        mockMvc.perform(patch(decision).header("Authorization", "Bearer " + ownerToken)
+                .contentType(MediaType.APPLICATION_JSON).content(rejection)).andExpect(status().isForbidden());
+        mockMvc.perform(patch(decision).header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content(rejection)).andExpect(status().isOk());
+        String verification = "/api/owners/me/verification-status";
+        var rejected = mockMvc.perform(get(verification).header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode record = objectMapper.readTree(rejected.getResponse().getContentAsString());
+        assertEquals("REJECTED", record.path("verificationStatus").asText());
+        assertEquals("Update GST", record.path("verificationRejectionReason").asText());
+        mockMvc.perform(post("/api/owners/own-01/onboarding/submit").header("Authorization", "Bearer " + ownerToken)
+                .contentType(MediaType.APPLICATION_JSON).content(submitRes.getResponse().getContentAsString()))
+                .andExpect(status().isOk());
+        var pending = mockMvc.perform(get(verification).header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode updated = objectMapper.readTree(pending.getResponse().getContentAsString());
+        assertEquals("PENDING", updated.path("verificationStatus").asText());
+        assertFalse(updated.hasNonNull("verificationRejectionReason"));
+        assertEquals("SUBMITTED", updated.path("onboarding").path("status").asText());
+        assertTrue(updated.path("onboarding").hasNonNull("submittedAt"));
+
         // Admin approves owner -> onboarding status reflects APPROVED
         mockMvc.perform(patch("/api/admin/owners/own-01/verify")
                         .header("Authorization", "Bearer " + adminToken)

@@ -148,6 +148,8 @@ export const ownerService = {
       state: draft.state,
       pinCode: draft.pinCode,
       verificationStatus: 'PENDING',
+      verificationRejectionReason: undefined,
+      verificationSubmittedAt: submittedDraft.submittedAt,
       onboarding: submittedDraft,
     });
     return submittedDraft;

@@ -344,7 +344,7 @@ export interface VehicleOwner {
   pinCode?: string;
   gstNumber: string;
   panMasked: string;
-  verificationStatus: VerificationStatus;
+  verificationStatus: VerificationStatus | 'UNDER_REVIEW';
   verificationSubmittedAt?: string;
   verificationReviewedAt?: string;
   verificationRejectionReason?: string;
