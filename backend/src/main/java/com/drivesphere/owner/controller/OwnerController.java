@@ -80,17 +80,74 @@ public class OwnerController {
             @RequestBody Map<String, String> payload
     ) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
-        if (payload.containsKey("name")) owner.setName(payload.get("name").trim());
-        if (payload.containsKey("phone")) owner.setPhone(payload.get("phone").trim());
-        if (payload.containsKey("businessName")) owner.setBusinessName(payload.get("businessName").trim());
-        if (payload.containsKey("businessRegistrationNumber")) owner.setBusinessRegistrationNumber(payload.get("businessRegistrationNumber"));
+
+        if (payload.containsKey("name")) {
+            String name = payload.get("name") == null ? "" : payload.get("name").trim();
+            if (name.length() < 2) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Full name must be at least 2 characters");
+            }
+            owner.setName(name);
+        }
+        if (payload.containsKey("email")) {
+            String email = payload.get("email") == null ? "" : payload.get("email").trim().toLowerCase();
+            if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid email address");
+            }
+            ownerRepo.findByEmailIgnoreCase(email).ifPresent(existing -> {
+                if (!existing.getId().equals(owner.getId())) {
+                    throw new ApiException(HttpStatus.CONFLICT, "This email address is already registered to another owner");
+                }
+            });
+            owner.setEmail(email);
+        }
+        if (payload.containsKey("phone")) {
+            String phone = payload.get("phone") == null ? "" : payload.get("phone").trim();
+            if (!phone.matches("^(?:\\+91[\\s-]?)?[6-9]\\d{9}$")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid 10-digit Indian mobile number");
+            }
+            owner.setPhone(phone);
+        }
+        if (payload.containsKey("businessName")) {
+            String businessName = payload.get("businessName") == null ? "" : payload.get("businessName").trim();
+            if (businessName.length() < 2) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Business name must be at least 2 characters");
+            }
+            owner.setBusinessName(businessName);
+        }
+        if (payload.containsKey("businessRegistrationNumber")) {
+            owner.setBusinessRegistrationNumber(payload.get("businessRegistrationNumber") == null ? null : payload.get("businessRegistrationNumber").trim());
+        }
         if (payload.containsKey("gstNumber")) owner.setGstNumber(payload.get("gstNumber"));
         if (payload.containsKey("panNumber")) owner.setPanNumber(payload.get("panNumber"));
         if (payload.containsKey("bankAccountLast4")) owner.setBankAccountLast4(payload.get("bankAccountLast4"));
-        if (payload.containsKey("businessAddress")) owner.setBusinessAddress(payload.get("businessAddress"));
-        if (payload.containsKey("city")) owner.setCity(payload.get("city"));
-        if (payload.containsKey("state")) owner.setState(payload.get("state"));
-        if (payload.containsKey("pinCode")) owner.setPinCode(payload.get("pinCode"));
+        if (payload.containsKey("businessAddress")) {
+            String addr = payload.get("businessAddress") == null ? "" : payload.get("businessAddress").trim();
+            if (addr.length() < 5) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Business address must be at least 5 characters");
+            }
+            owner.setBusinessAddress(addr);
+        }
+        if (payload.containsKey("city")) {
+            String city = payload.get("city") == null ? "" : payload.get("city").trim();
+            if (city.length() < 2) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "City must be at least 2 characters");
+            }
+            owner.setCity(city);
+        }
+        if (payload.containsKey("state")) {
+            String state = payload.get("state") == null ? "" : payload.get("state").trim();
+            if (state.length() < 2) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "State must be at least 2 characters");
+            }
+            owner.setState(state);
+        }
+        if (payload.containsKey("pinCode")) {
+            String pin = payload.get("pinCode") == null ? "" : payload.get("pinCode").trim();
+            if (!pin.isEmpty() && !pin.matches("^[1-9]\\d{5}$")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid 6-digit Indian PIN code");
+            }
+            owner.setPinCode(pin);
+        }
         return mapper.toOwnerDto(ownerRepo.save(owner));
     }
 

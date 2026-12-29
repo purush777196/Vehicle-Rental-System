@@ -411,4 +411,59 @@ class DriveSphereWorkflowIntegrationTest {
                 .andReturn();
         assertTrue(agentView.getResponse().getContentAsString().contains("Internal audit note"));
     }
+
+    @Test
+    void ownerProfileValidationAuthorizationAndPersistence() throws Exception {
+        String ownerToken = login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String customerToken = login("aarav.sharma@example.in", "DriveSphere@123");
+
+        // Customer must be blocked from owner profile endpoint
+        mockMvc.perform(get("/api/owners/me/profile")
+                        .header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isForbidden());
+
+        // Owner cannot update another owner's profile
+        mockMvc.perform(put("/api/owners/own-02/profile")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("name", "Tampered"))))
+                .andExpect(status().isForbidden());
+
+        // Validation rejects invalid email and blank businessName
+        mockMvc.perform(put("/api/owners/me/profile")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Rajesh Kapoor",
+                                "email", "not-an-email",
+                                "businessName", ""
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // Valid update persists name, email, phone, businessName & businessAddress
+        mockMvc.perform(put("/api/owners/me/profile")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Rajesh K. Fleet",
+                                "email", "rajesh.kapoor.updated@example.in",
+                                "phone", "+91 9820120099",
+                                "businessName", "Kapoor Premium Mobility",
+                                "businessAddress", "18 Indiranagar 100ft Rd",
+                                "city", "Bengaluru",
+                                "state", "Karnataka",
+                                "pinCode", "560038"
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult fetched = mockMvc.perform(get("/api/owners/me/profile")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode profile = objectMapper.readTree(fetched.getResponse().getContentAsString());
+        assertEquals("Rajesh K. Fleet", profile.get("name").asText());
+        assertEquals("rajesh.kapoor.updated@example.in", profile.get("email").asText());
+        assertEquals("Kapoor Premium Mobility", profile.get("businessName").asText());
+        assertEquals("18 Indiranagar 100ft Rd", profile.get("businessAddress").asText());
+    }
 }
