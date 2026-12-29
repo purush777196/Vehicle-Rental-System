@@ -52,6 +52,17 @@ describe('OwnerVehicleCreatePage', () => {
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent(/toyota hyryder/i);
     });
+    expect(useMockRepository.getState().vehicles[0]).toMatchObject({
+      ownerId: 'own-01', status: 'PENDING_APPROVAL', approvalStatus: 'PENDING',
+      registrationNumber: 'KA05ZZ1234',
+    });
+  });
+
+  it('blocks equivalent registration numbers', async () => {
+    const vehicle = useMockRepository.getState().vehicles[0];
+    await expect(ownerService.addOwnerVehicle({
+      ...vehicle, registrationNumber: vehicle.registrationNumber.replace(/-/g, ' ').toLowerCase(),
+    })).rejects.toThrow(/already exists/i);
   });
 
   it('displays error state when API submission fails', async () => {

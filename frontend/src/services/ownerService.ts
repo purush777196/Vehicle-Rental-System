@@ -275,7 +275,12 @@ export const ownerService = {
       await syncDashboardFromBackend();
       return;
     }
-    useMockRepository.getState().addVehicle(vehicle);
+    const repo = useMockRepository.getState();
+    const key = (value: string) => value.replace(/[ -]/g, '').toUpperCase();
+    if (repo.vehicles.some(v => key(v.registrationNumber) === key(vehicle.registrationNumber))) {
+      throw new Error('Vehicle with this registration number already exists');
+    }
+    repo.addVehicle(vehicle);
   },
 
   async updateOwnerVehicle(

@@ -9,12 +9,13 @@ import {
   Wallet,
   XCircle,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { bookingService } from '../../services/bookingService';
 import { ownerService } from '../../services/ownerService';
 import { useAppStore } from '../../store/appStore';
-import type { Booking, Vehicle, VehicleCategory } from '../../types/domain';
+import type { Booking, Vehicle } from '../../types/domain';
 import { PageHeader } from '../../components/common/PageHeader';
 import { ENV } from '../../config/env';
 import { syncDashboardFromBackend, useOwnerOverview } from '../../services/backendSync';
@@ -27,9 +28,7 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Input';
 import { DataTable, type ColumnDef } from '../../components/tables/DataTable';
-import { FileUploadPreview } from '../../components/common/FileUploadPreview';
 import { BookingTrackingModal } from '../../components/common/BookingTrackingModal';
-import { getVehicleGalleryImages } from '../../utils/vehicleImages';
 import { formatDate, formatDateTime, formatINR } from '../../utils/formatters';
 import { toast } from 'sonner';
 
@@ -191,82 +190,14 @@ export const OwnerOverviewPage: React.FC = () => {
 };
 
 export const OwnerVehiclesPage: React.FC = () => {
-  const { vehicles, owners, branches } = useMockRepository();
-  const userEmail = useAppStore((s) => s.currentUser?.email);
-  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
-  const myVehicles = vehicles.filter((v) => v.ownerId === owner.id);
-  const [addOpen, setAddOpen] = useState(false);
+  const navigate = useNavigate();
+  const { vehicles, owners } = useMockRepository();
+  const user = useAppStore((s) => s.currentUser);
+  const owner = owners.find(o => o.id === user?.id || o.email.toLowerCase() === user?.email.toLowerCase());
   const [archiveTarget, setArchiveTarget] = useState<Vehicle | null>(null);
   const [archiving, setArchiving] = useState(false);
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState<VehicleCategory>('SUV');
-  const [regNo, setRegNo] = useState('');
-  const [dailyRate, setDailyRate] = useState(3200);
-  const [branchId, setBranchId] = useState(branches[0].id);
-
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const branch = branches.find((b) => b.id === branchId) || branches[0];
-    const newVeh: Vehicle = {
-      id: `veh-${Date.now()}`,
-      name,
-      brand: name.split(' ')[0] || 'Custom',
-      model: name.split(' ').slice(1).join(' ') || 'Edition',
-      year: 2026,
-      category,
-      fuelType: category === 'ELECTRIC' ? 'ELECTRIC' : 'PETROL',
-      transmission: 'AUTOMATIC',
-      seatingCapacity: category === 'BIKE' || category === 'SCOOTER' ? 2 : 5,
-      registrationNumber: regNo || 'KA-01-DS-9910',
-      chassisNumber: `DSNEW${Date.now()}`,
-      color: 'Royal Blue',
-      mileageKmpl: 18,
-      odometerKm: 1200,
-      fuelLevelPercent: 95,
-      branchId: branch.id,
-      city: branch.city,
-      locationName: `${branch.name}, ${branch.city}`,
-      ownerId: owner.id,
-      ownerName: owner.name,
-      status: 'PENDING_APPROVAL',
-      approvalStatus: 'PENDING',
-      rating: 5,
-      reviewCount: 0,
-      totalTrips: 0,
-      images: getVehicleGalleryImages(category, name),
-      features: ['GPS Tracked', 'FASTag', 'Verified RC'],
-      pricing: {
-        hourlyRate: Math.round(dailyRate / 8),
-        dailyRate,
-        weeklyRate: dailyRate * 6,
-        monthlyRate: dailyRate * 22,
-        weekendMultiplier: 1.15,
-        seasonalMultiplier: 1.1,
-        securityDeposit: 5000,
-        discountPercent: 0,
-        minRentalHours: 4,
-        maxRentalDays: 45,
-      },
-      insuranceProvider: 'HDFC ERGO',
-      insurancePolicyNumber: `POL-${Date.now()}`,
-      insuranceExpiry: '2027-12-31',
-      registrationExpiry: '2036-12-31',
-      lastServiceDate: '2026-12-01',
-      nextServiceDueKm: 10000,
-      blockedDates: [],
-      healthScore: 98,
-      description: `Owner-listed ${name} stationed at ${branch.name}.`,
-    };
-    try {
-      await ownerService.addOwnerVehicle(newVeh);
-      setAddOpen(false);
-      setName('');
-      setRegNo('');
-      toast.success('Vehicle added and submitted for Admin approval!');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to submit vehicle');
-    }
-  };
+  if (!owner) return <Card>No owner profile found.</Card>;
+  const myVehicles = vehicles.filter(v => v.ownerId === owner.id);
 
   const columns: ColumnDef<Vehicle>[] = [
     {
@@ -326,7 +257,7 @@ export const OwnerVehiclesPage: React.FC = () => {
         title="My Fleet Listings"
         subtitle="Add new vehicles, upload RC/insurance previews, and track approval status."
         actions={
-          <Button size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+          <Button size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => navigate('/owner/vehicles/new')}>
             Add Vehicle
           </Button>
         }
@@ -338,52 +269,6 @@ export const OwnerVehiclesPage: React.FC = () => {
         keyExtractor={(v) => v.id}
         searchKeys={(v) => `${v.name} ${v.registrationNumber} ${v.category}`}
       />
-
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add New Vehicle Listing">
-        <form onSubmit={handleAdd} className="space-y-4">
-          <Input label="Vehicle Name & Model" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Hyundai Creta SX(O)" />
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Category</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as VehicleCategory)}
-                className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
-              >
-                <option value="CAR">Car</option>
-                <option value="SUV">SUV</option>
-                <option value="ELECTRIC">Electric</option>
-                <option value="LUXURY">Luxury</option>
-                <option value="BIKE">Bike</option>
-                <option value="SCOOTER">Scooter</option>
-                <option value="VAN">Van</option>
-                <option value="COMMERCIAL">Commercial</option>
-              </select>
-            </div>
-            <Input label="Registration No." required value={regNo} onChange={(e) => setRegNo(e.target.value)} placeholder="KA-01-DS-9901" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="Daily Rate (INR)" type="number" required value={dailyRate} onChange={(e) => setDailyRate(Number(e.target.value))} />
-            <div>
-              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Home Branch</label>
-              <select
-                value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
-                className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.city} — {b.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <FileUploadPreview label="RC & Insurance Document Preview" />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button type="submit">Submit Vehicle</Button>
-          </div>
-        </form>
-      </Modal>
 
       <Modal
         open={Boolean(archiveTarget)}

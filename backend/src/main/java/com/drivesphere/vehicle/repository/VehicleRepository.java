@@ -12,7 +12,9 @@ import java.util.Optional;
 
 public interface VehicleRepository extends JpaRepository<VehicleEntity, String> {
     List<VehicleEntity> findByOwnerIdOrderByCreatedAtDesc(String ownerId);
-    boolean existsByRegistrationNumberIgnoreCase(String registrationNumber);
+    // Legacy registrations include separators. New writes use a compact unique key.
+    @Query("select v.id from VehicleEntity v where upper(replace(replace(v.registrationNumber, '-', ''), ' ', '')) = :number")
+    List<String> findIdsByRegistration(@Param("number") String number);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT v FROM VehicleEntity v WHERE v.id = :id")
