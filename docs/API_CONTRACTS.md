@@ -14,6 +14,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | `bookingService.ts` | `/api/bookings`, `/api/pricing` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status`, `POST /pricing/calculate` |
 | `couponService.ts` | `/api/promotions`, `/api/customers/me/coupons` | `GET /promotions/coupons`, `POST /promotions/coupons/validate`, `GET /customers/me/coupons/history` |
 | `loyaltyService.ts` | `/api/loyalty`, `/api/customers/me/loyalty` | `GET /customers/me/loyalty`, `GET /loyalty/rewards`, `POST /loyalty/rewards/{rewardId}/redeem`, `POST /loyalty/bookings/{bookingId}/award` |
+| `addressService.ts` | `/api/customers/me/addresses` | `GET /customers/me/addresses`, `POST /customers/me/addresses`, `PUT /customers/me/addresses/{id}`, `DELETE /customers/me/addresses/{id}`, `PATCH /customers/me/addresses/{id}/default` |
 | `availabilityService.ts` | `/api/availability` | `GET /availability/check?vehicleId&pickupDate&returnDate`, `GET /availability/calendar?vehicleId&month` |
 | `fleetService.ts` | `/api/fleet` | `GET /fleet/branches`, `PATCH /fleet/vehicles/{id}/status`, `POST /fleet/transfers` |
 | `inspectionService.ts` | `/api/inspections` | `GET /inspections`, `POST /inspections` |

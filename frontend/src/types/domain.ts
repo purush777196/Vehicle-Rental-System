@@ -172,6 +172,32 @@ export interface CustomerProfile {
   notificationPreferences?: CustomerNotificationPreferences;
 }
 
+export type AddressLabel = 'HOME' | 'WORK' | 'OTHER';
+
+export interface SavedAddress {
+  id: string;
+  customerId: string;
+  label: AddressLabel;
+  addressLine: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  landmark?: string;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavedAddressPayload {
+  label: AddressLabel;
+  addressLine: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  landmark?: string;
+  isDefault?: boolean;
+}
+
 export type LoyaltyTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
 export type LoyaltyTransactionType = 'EARNED' | 'REDEEMED' | 'BONUS' | 'EXPIRED';
 
@@ -444,6 +470,10 @@ export interface Booking {
   branchId: string;
   pickupLocation: string;
   returnLocation: string;
+  pickupAddress?: string;
+  returnAddress?: string;
+  pickupAddressLabel?: AddressLabel;
+  returnAddressLabel?: AddressLabel;
   pickupDate: string;
   returnDate: string;
   durationType: 'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY';

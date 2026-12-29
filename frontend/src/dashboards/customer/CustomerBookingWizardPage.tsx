@@ -18,6 +18,7 @@ import { useAppStore } from '../../store/appStore';
 import { availabilityService, type AvailabilityCheckResult } from '../../services/availabilityService';
 import { bookingService } from '../../services/bookingService';
 import { couponService } from '../../services/couponService';
+import { findMatchingBranchForCity, formatSavedAddressDisplay } from '../../services/addressService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import { evaluateRewardVoucherEligibility } from '../../utils/loyaltyRules';
 import type { Booking, Coupon, RedeemedRewardVoucher } from '../../types/domain';
@@ -65,7 +66,8 @@ export const CustomerBookingWizardPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
-  const { vehicles, branches, customers, coupons, redeemedRewards, addPayment } = useMockRepository();
+  const { vehicles, branches, customers, coupons, redeemedRewards, savedAddresses, addPayment } =
+    useMockRepository();
 
   const todayStart = useMemo(() => startOfDay(new Date()), []);
   const defaultPickup = useMemo(
@@ -132,6 +134,53 @@ export const CustomerBookingWizardPage: React.FC = () => {
     const cid = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
     return customers.find((c) => c.id === cid) || customers[0];
   }, [customers, currentUser?.id]);
+
+  const customerSavedAddresses = useMemo(() => {
+    const cid = customerProfile?.id || 'cust-01';
+    return savedAddresses
+      .filter((a) => a.customerId === cid)
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  }, [savedAddresses, customerProfile?.id]);
+
+  const [selectedPickupAddressId, setSelectedPickupAddressId] = useState<string>('');
+  const [selectedReturnAddressId, setSelectedReturnAddressId] = useState<string>('SAME');
+
+  const selectedPickupAddress = useMemo(
+    () => customerSavedAddresses.find((a) => a.id === selectedPickupAddressId) || null,
+    [customerSavedAddresses, selectedPickupAddressId]
+  );
+
+  const selectedReturnAddress = useMemo(() => {
+    if (selectedReturnAddressId === 'SAME') return selectedPickupAddress;
+    return customerSavedAddresses.find((a) => a.id === selectedReturnAddressId) || null;
+  }, [customerSavedAddresses, selectedReturnAddressId, selectedPickupAddress]);
+
+  const handleSelectPickupAddress = (addressId: string) => {
+    setSelectedPickupAddressId(addressId);
+    const addr = customerSavedAddresses.find((a) => a.id === addressId);
+    if (!addr) return;
+    const matchedBranch = findMatchingBranchForCity(addr.city, branches);
+    if (matchedBranch) {
+      const hubLabel = `${matchedBranch.name}, ${matchedBranch.city}`;
+      setPickupLocation(hubLabel);
+      if (selectedReturnAddressId === 'SAME') {
+        setReturnLocation(hubLabel);
+      }
+    }
+  };
+
+  const handleSelectReturnAddress = (addressId: string) => {
+    setSelectedReturnAddressId(addressId);
+    const addr =
+      addressId === 'SAME'
+        ? selectedPickupAddress
+        : customerSavedAddresses.find((a) => a.id === addressId);
+    if (!addr) return;
+    const matchedBranch = findMatchingBranchForCity(addr.city, branches);
+    if (matchedBranch) {
+      setReturnLocation(`${matchedBranch.name}, ${matchedBranch.city}`);
+    }
+  };
 
   const locationOptions = useMemo(() => {
     const set = new Set<string>();
@@ -574,6 +623,10 @@ export const CustomerBookingWizardPage: React.FC = () => {
         branchId: vehicle.branchId,
         pickupLocation,
         returnLocation,
+        pickupAddress: selectedPickupAddress ? formatSavedAddressDisplay(selectedPickupAddress) : undefined,
+        returnAddress: selectedReturnAddress ? formatSavedAddressDisplay(selectedReturnAddress) : undefined,
+        pickupAddressLabel: selectedPickupAddress?.label,
+        returnAddressLabel: selectedReturnAddress?.label,
         pickupDate: new Date(pickupDate).toISOString(),
         returnDate: new Date(returnDate).toISOString(),
         durationType,
@@ -780,6 +833,84 @@ export const CustomerBookingWizardPage: React.FC = () => {
               </select>
             </div>
           </div>
+
+          {customerSavedAddresses.length > 0 && (
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-[#2563EB]" /> Saved Address Selection (Optional Doorstep / Hub Match)
+                </p>
+                <Link to="/customer/addresses" className="text-xs font-semibold text-[#2563EB] hover:underline">
+                  Manage Saved Addresses
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="wizard-saved-pickup-address" className="block text-xs font-semibold text-slate-500 mb-1">
+                    Saved Pickup Address
+                  </label>
+                  <select
+                    id="wizard-saved-pickup-address"
+                    value={selectedPickupAddressId}
+                    onChange={(e) => handleSelectPickupAddress(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  >
+                    <option value="">Use Branch Hub Only</option>
+                    {customerSavedAddresses.map((addr) => (
+                      <option key={addr.id} value={addr.id}>
+                        {addr.label}{addr.isDefault ? ' (Default)' : ''} — {addr.addressLine}, {addr.city} ({addr.pinCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="wizard-saved-return-address" className="block text-xs font-semibold text-slate-500 mb-1">
+                    Saved Return Address
+                  </label>
+                  <select
+                    id="wizard-saved-return-address"
+                    value={selectedReturnAddressId}
+                    onChange={(e) => handleSelectReturnAddress(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  >
+                    <option value="SAME">Same as Pickup Address / Branch Hub</option>
+                    {customerSavedAddresses.map((addr) => (
+                      <option key={addr.id} value={addr.id}>
+                        {addr.label} — {addr.addressLine}, {addr.city} ({addr.pinCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {(selectedPickupAddress || selectedReturnAddress) && (
+                <div
+                  data-testid="wizard-selected-address-preview"
+                  className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1"
+                >
+                  {selectedPickupAddress && (
+                    <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                      <p className="font-bold text-slate-800 dark:text-slate-100">
+                        Pickup ({selectedPickupAddress.label}): {selectedPickupAddress.city}, {selectedPickupAddress.state} — {selectedPickupAddress.pinCode}
+                      </p>
+                      <p className="text-slate-500">{selectedPickupAddress.addressLine}</p>
+                      {selectedPickupAddress.landmark && (
+                        <p className="text-slate-400">Landmark: {selectedPickupAddress.landmark}</p>
+                      )}
+                    </div>
+                  )}
+                  {selectedReturnAddress && (
+                    <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                      <p className="font-bold text-slate-800 dark:text-slate-100">
+                        Return ({selectedReturnAddress.label}): {selectedReturnAddress.city}, {selectedReturnAddress.state} — {selectedReturnAddress.pinCode}
+                      </p>
+                      <p className="text-slate-500">{selectedReturnAddress.addressLine}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex justify-end">
             <Button type="button" onClick={handleNextStep}>
@@ -1237,6 +1368,12 @@ export const CustomerBookingWizardPage: React.FC = () => {
               <p className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                 <MapPin className="h-3.5 w-3.5 text-[#2563EB]" /> Pickup: {pickupLocation} • Return: {returnLocation}
               </p>
+              {selectedPickupAddress && (
+                <p className="text-xs text-slate-500" data-testid="review-saved-address">
+                  Saved Pickup ({selectedPickupAddress.label}):{' '}
+                  <strong>{formatSavedAddressDisplay(selectedPickupAddress)}</strong>
+                </p>
+              )}
               <p className="text-slate-600 dark:text-slate-300">
                 {formatDateTime(pickupDate)} → {formatDateTime(returnDate)} ({durationLabel})
               </p>

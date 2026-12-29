@@ -25,6 +25,8 @@ import type {
   PaymentTransaction,
   RedeemedRewardVoucher,
   ReviewCategoryRatings,
+  SavedAddress,
+  SavedAddressPayload,
   SparePart,
   StaffMember,
   SupportTicket,
@@ -51,6 +53,7 @@ import {
   SEED_PAYMENTS,
   SEED_REDEEMED_REWARDS,
   SEED_REVIEWS,
+  SEED_SAVED_ADDRESSES,
   SEED_SPARE_PARTS,
   SEED_STAFF,
   SEED_TICKETS,
@@ -142,6 +145,7 @@ export interface MockRepositoryState {
   loyaltyRewards: LoyaltyReward[];
   loyaltyTransactions: LoyaltyTransaction[];
   redeemedRewards: RedeemedRewardVoucher[];
+  savedAddresses: SavedAddress[];
   transfers: FleetTransferRequest[];
   auditLogs: AuditLog[];
   faqs: FaqItem[];
@@ -280,6 +284,20 @@ export interface MockRepositoryState {
     customerId: string;
     rewardId: string;
   }) => { ok: boolean; voucher?: RedeemedRewardVoucher; error?: string };
+  addSavedAddress: (params: {
+    customerId: string;
+    payload: SavedAddressPayload;
+  }) => { ok: boolean; address?: SavedAddress; error?: string };
+  updateSavedAddress: (params: {
+    id: string;
+    customerId: string;
+    payload: SavedAddressPayload;
+  }) => { ok: boolean; address?: SavedAddress; error?: string };
+  deleteSavedAddress: (params: { id: string; customerId: string }) => { ok: boolean; error?: string };
+  setDefaultSavedAddress: (params: {
+    id: string;
+    customerId: string;
+  }) => { ok: boolean; address?: SavedAddress; error?: string };
   setCommissionRate: (percent: number) => void;
   addAuditLog: (log: Omit<AuditLog, 'id' | 'timestamp'>) => void;
 }
@@ -304,6 +322,7 @@ const INITIAL_DATA = {
   loyaltyRewards: SEED_LOYALTY_REWARDS,
   loyaltyTransactions: SEED_LOYALTY_TRANSACTIONS,
   redeemedRewards: SEED_REDEEMED_REWARDS,
+  savedAddresses: SEED_SAVED_ADDRESSES,
   transfers: SEED_TRANSFERS,
   auditLogs: SEED_AUDIT_LOGS,
   faqs: SEED_FAQS,
@@ -2207,6 +2226,185 @@ export const useMockRepository = create<MockRepositoryState>()(
         return { ok: true, voucher };
       },
 
+      addSavedAddress: ({ customerId, payload }) => {
+        const addressLine = payload.addressLine.trim();
+        const city = payload.city.trim();
+        const state = payload.state.trim();
+        const pinCode = payload.pinCode.trim();
+        const landmark = payload.landmark?.trim() || undefined;
+
+        if (addressLine.length < 5) {
+          return { ok: false, error: 'Address line must be at least 5 characters.' };
+        }
+        if (city.length < 2 || state.length < 2) {
+          return { ok: false, error: 'City and state are required.' };
+        }
+        if (!/^[1-9]\d{5}$/.test(pinCode)) {
+          return { ok: false, error: 'Enter a valid 6-digit Indian PIN code.' };
+        }
+
+        const repo = get();
+        const customerAddrs = repo.savedAddresses.filter((a) => a.customerId === customerId);
+        const dup = customerAddrs.find(
+          (a) =>
+            a.addressLine.trim().toLowerCase() === addressLine.toLowerCase() &&
+            a.city.trim().toLowerCase() === city.toLowerCase() &&
+            a.state.trim().toLowerCase() === state.toLowerCase() &&
+            a.pinCode.trim() === pinCode
+        );
+        if (dup) {
+          return {
+            ok: false,
+            error: 'This address already exists in your saved addresses.',
+          };
+        }
+
+        const shouldBeDefault = Boolean(payload.isDefault) || customerAddrs.length === 0;
+        const nowIso = new Date().toISOString();
+        const newAddress: SavedAddress = {
+          id: `addr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          customerId,
+          label: payload.label,
+          addressLine,
+          city,
+          state,
+          pinCode,
+          landmark,
+          isDefault: shouldBeDefault,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        set((prev) => ({
+          savedAddresses: [
+            newAddress,
+            ...prev.savedAddresses.map((a) =>
+              a.customerId === customerId && shouldBeDefault ? { ...a, isDefault: false } : a
+            ),
+          ],
+        }));
+
+        return { ok: true, address: newAddress };
+      },
+
+      updateSavedAddress: ({ id, customerId, payload }) => {
+        const repo = get();
+        const existing = repo.savedAddresses.find((a) => a.id === id);
+        if (!existing) {
+          return { ok: false, error: 'Saved address not found.' };
+        }
+        if (existing.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to edit this address.' };
+        }
+
+        const addressLine = payload.addressLine.trim();
+        const city = payload.city.trim();
+        const state = payload.state.trim();
+        const pinCode = payload.pinCode.trim();
+        const landmark = payload.landmark?.trim() || undefined;
+
+        if (addressLine.length < 5) {
+          return { ok: false, error: 'Address line must be at least 5 characters.' };
+        }
+        if (city.length < 2 || state.length < 2) {
+          return { ok: false, error: 'City and state are required.' };
+        }
+        if (!/^[1-9]\d{5}$/.test(pinCode)) {
+          return { ok: false, error: 'Enter a valid 6-digit Indian PIN code.' };
+        }
+
+        const dup = repo.savedAddresses.find(
+          (a) =>
+            a.id !== id &&
+            a.customerId === customerId &&
+            a.addressLine.trim().toLowerCase() === addressLine.toLowerCase() &&
+            a.city.trim().toLowerCase() === city.toLowerCase() &&
+            a.state.trim().toLowerCase() === state.toLowerCase() &&
+            a.pinCode.trim() === pinCode
+        );
+        if (dup) {
+          return {
+            ok: false,
+            error: 'Another saved address already matches these details.',
+          };
+        }
+
+        const nowIso = new Date().toISOString();
+        const nextDefault = payload.isDefault !== undefined ? payload.isDefault : existing.isDefault;
+        const updatedAddress: SavedAddress = {
+          ...existing,
+          label: payload.label,
+          addressLine,
+          city,
+          state,
+          pinCode,
+          landmark,
+          isDefault: nextDefault,
+          updatedAt: nowIso,
+        };
+
+        set((prev) => ({
+          savedAddresses: prev.savedAddresses.map((a) => {
+            if (a.id === id) return updatedAddress;
+            if (a.customerId === customerId && nextDefault) return { ...a, isDefault: false };
+            return a;
+          }),
+        }));
+
+        return { ok: true, address: updatedAddress };
+      },
+
+      deleteSavedAddress: ({ id, customerId }) => {
+        const existing = get().savedAddresses.find((a) => a.id === id);
+        if (!existing) return { ok: false, error: 'Saved address not found.' };
+        if (existing.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to delete this address.' };
+        }
+
+        set((prev) => {
+          const remaining = prev.savedAddresses.filter((a) => a.id !== id);
+          if (!existing.isDefault) {
+            return { savedAddresses: remaining };
+          }
+          let promoted = false;
+          return {
+            savedAddresses: remaining.map((a) => {
+              if (!promoted && a.customerId === customerId) {
+                promoted = true;
+                return { ...a, isDefault: true };
+              }
+              return a;
+            }),
+          };
+        });
+
+        return { ok: true };
+      },
+
+      setDefaultSavedAddress: ({ id, customerId }) => {
+        const existing = get().savedAddresses.find((a) => a.id === id);
+        if (!existing) return { ok: false, error: 'Saved address not found.' };
+        if (existing.customerId !== customerId) {
+          return { ok: false, error: 'You are not authorized to modify this address.' };
+        }
+
+        const updatedAddress: SavedAddress = {
+          ...existing,
+          isDefault: true,
+          updatedAt: new Date().toISOString(),
+        };
+
+        set((prev) => ({
+          savedAddresses: prev.savedAddresses.map((a) => {
+            if (a.id === id) return updatedAddress;
+            if (a.customerId === customerId) return { ...a, isDefault: false };
+            return a;
+          }),
+        }));
+
+        return { ok: true, address: updatedAddress };
+      },
+
       setCommissionRate: (percent) => set({ platformCommissionPercent: percent }),
 
       addAuditLog: (log) =>
@@ -2236,6 +2434,7 @@ export const useMockRepository = create<MockRepositoryState>()(
         loyaltyRewards: state.loyaltyRewards,
         loyaltyTransactions: state.loyaltyTransactions,
         redeemedRewards: state.redeemedRewards,
+        savedAddresses: state.savedAddresses,
         transfers: state.transfers,
         auditLogs: state.auditLogs,
         favoriteVehicleIds: state.favoriteVehicleIds,
