@@ -50,6 +50,14 @@ export const MaintenanceOverviewPage: React.FC = () => {
   const topCostRecords = [...maintenance]
     .sort((a, b) => (b.actualCost || b.estimatedCost) - (a.actualCost || a.estimatedCost))
     .slice(0, 3);
+  const recentServiceHistory = maintenance
+    .filter((m) => m.status === 'COMPLETED')
+    .sort(
+      (a, b) =>
+        new Date(b.completedDate || b.scheduledDate).getTime() -
+        new Date(a.completedDate || a.scheduledDate).getTime()
+    )
+    .slice(0, 3);
   const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
 
   return (
@@ -254,6 +262,32 @@ export const MaintenanceOverviewPage: React.FC = () => {
                   <p className="text-slate-500">{m.type.replace(/_/g, ' ')}</p>
                 </div>
                 <span className="font-semibold">{formatINR(m.actualCost || m.estimatedCost)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Vehicle Service History</h2>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View Full History
+          </Link>
+        </div>
+        {recentServiceHistory.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">No completed service history available.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {recentServiceHistory.map((m) => (
+              <div key={m.id} className="py-2.5 flex justify-between items-center gap-2">
+                <div>
+                  <p className="font-bold">{m.vehicleName} ({m.registrationNumber})</p>
+                  <p className="text-slate-500">{m.notes || m.type.replace(/_/g, ' ')}</p>
+                </div>
+                <span className="text-slate-500 whitespace-nowrap">
+                  {m.completedDate || m.scheduledDate}
+                </span>
               </div>
             ))}
           </div>
