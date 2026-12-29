@@ -332,8 +332,7 @@ public class OwnerController {
             }
             deleteContent(owner.getId(), id);
         }
-        jdbc.update("INSERT INTO owner_document_files (owner_id, document_id, content) VALUES (?, ?, ?)",
-                owner.getId(), id, bytes);
+        storeContent(owner.getId(), id, bytes);
         Map<String, Object> doc = Map.of(
                 "id", id, "category", category, "documentType", documentType,
                 "fileName", file.getOriginalFilename(), "fileSize", bytes.length,
@@ -352,12 +351,19 @@ public class OwnerController {
     public ResponseEntity<byte[]> downloadDocument(@AuthenticationPrincipal UserPrincipal principal,
             @PathVariable String ownerId, @PathVariable String docId) {
         OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
+        if (getDocumentsFor(owner).stream().noneMatch(doc -> docId.equals(doc.get("id")))) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Document not found");
+        }
+        return privateFile(owner.getId(), docId, MediaType.APPLICATION_OCTET_STREAM);
+    }
+
+    private ResponseEntity<byte[]> privateFile(String ownerId, String docId, MediaType type) {
         byte[] content = jdbc.query("SELECT content FROM owner_document_files WHERE owner_id = ? AND document_id = ?",
-                rs -> rs.next() ? rs.getBytes(1) : null, owner.getId(), docId);
+                rs -> rs.next() ? rs.getBytes(1) : null, ownerId, docId);
         if (content == null) throw new ApiException(HttpStatus.NOT_FOUND, "Document file not found");
         return ResponseEntity.ok().header("Cache-Control", "private, no-store")
                 .header("Content-Disposition", "attachment")
-                .contentType(MediaType.APPLICATION_OCTET_STREAM).body(content);
+                .contentType(type).body(content);
     }
 
     @DeleteMapping("/{ownerId}/documents/{docId}")
@@ -406,8 +412,122 @@ public class OwnerController {
         return doc;
     }
 
+    private void storeContent(String ownerId, String id, byte[] bytes) {
+        jdbc.update("INSERT INTO owner_document_files (owner_id, document_id, content) VALUES (?, ?, ?)",
+                ownerId, id, bytes);
+    }
+
     private void deleteContent(String ownerId, String id) {
         jdbc.update("DELETE FROM owner_document_files WHERE owner_id = ? AND document_id = ?", ownerId, id);
+    }
+
+    private VehicleEntity documentVehicle(UserPrincipal principal, String ownerId, String vehicleId, boolean lock) {
+        OwnerProfileEntity owner = resolveAuthorizedOwner(principal, ownerId);
+        VehicleEntity vehicle = (lock ? vehicleRepo.findByIdForUpdate(vehicleId) : vehicleRepo.findById(vehicleId))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle not found"));
+        if (!owner.getId().equals(vehicle.getOwnerId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Vehicle does not belong to this owner");
+        }
+        return vehicle;
+    }
+
+    private List<Map<String, Object>> vehicleDocuments(VehicleEntity vehicle) {
+        return new ArrayList<>(jsonHelper.readValue(vehicle.getDocumentsJson(),
+                new TypeReference<List<Map<String, Object>>>() {}, List.of()));
+    }
+
+    @GetMapping("/{ownerId}/vehicles/{vehicleId}/documents")
+    @PreAuthorize("hasAnyRole('VEHICLE_OWNER', 'SUPER_ADMIN')")
+    public ResponseEntity<List<Map<String, Object>>> listVehicleDocuments(@AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String ownerId, @PathVariable String vehicleId) {
+        VehicleEntity vehicle = documentVehicle(principal, ownerId, vehicleId, false);
+        return ResponseEntity.ok().header("Cache-Control", "private, no-store").body(vehicleDocuments(vehicle));
+    }
+
+    @PostMapping(value = "/{ownerId}/vehicles/{vehicleId}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('VEHICLE_OWNER')")
+    @Transactional
+    public Map<String, Object> uploadVehicleDocument(@AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String ownerId, @PathVariable String vehicleId, @RequestParam String documentType,
+            @RequestParam String expiryDate, @RequestParam(required = false) String replaceId,
+            @RequestPart MultipartFile file) throws java.io.IOException {
+        VehicleEntity vehicle = documentVehicle(principal, ownerId, vehicleId, true);
+        if (!Set.of("RC", "INSURANCE", "PUC").contains(documentType)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Expected RC, INSURANCE or PUC");
+        }
+        try {
+            java.time.LocalDate expiry = java.time.LocalDate.parse(expiryDate);
+            String start = switch (documentType) {
+                case "RC" -> vehicle.getRegistrationDate();
+                case "INSURANCE" -> vehicle.getInsuranceStartDate();
+                default -> null;
+            };
+            if (expiryDate.length() != 10 || (start != null && !start.isBlank() && !expiry.isAfter(java.time.LocalDate.parse(start)))) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Expiry must follow the start date");
+            }
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid expiry date");
+        }
+        byte[] bytes = OwnerDocumentValidator.validateFile(file);
+        var docs = vehicleDocuments(vehicle);
+        var previous = docs.stream().filter(d -> documentType.equals(d.get("documentType"))).findFirst().orElse(null);
+        if (!Objects.equals(previous == null ? null : previous.get("id"), replaceId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Document changed. Reload before replacing it.");
+        }
+        if (previous != null) {
+            docs.remove(previous);
+            deleteContent(vehicle.getOwnerId(), replaceId);
+        }
+        String id = "vdoc-" + UUID.randomUUID();
+        storeContent(vehicle.getOwnerId(), id, bytes);
+        Map<String, Object> doc = Map.of("id", id, "documentType", documentType, "expiryDate", expiryDate,
+                "fileName", file.getOriginalFilename(), "mimeType", file.getContentType(), "fileSize", bytes.length,
+                "uploadedAt", Instant.now().toString(), "status", "PENDING");
+        docs.add(doc);
+        vehicle.setDocumentsJson(jsonHelper.toJson(docs));
+        if ("INSURANCE".equals(documentType)) vehicle.setInsuranceExpiry(expiryDate);
+        if ("RC".equals(documentType)) {
+            if (!expiryDate.equals(vehicle.getRegistrationExpiry())) {
+                vehicle.setApprovalStatus("PENDING");
+                vehicle.setStatus("PENDING_APPROVAL");
+                vehicle.setApprovalReviewedAt(null);
+                vehicle.setApprovalRejectionReason(null);
+                vehicle.setApprovalSubmittedAt(java.time.LocalDate.now().toString());
+            }
+            vehicle.setRegistrationExpiry(expiryDate);
+        }
+        return doc;
+    }
+
+    @GetMapping("/{ownerId}/vehicles/{vehicleId}/documents/{docId}")
+    @PreAuthorize("hasAnyRole('VEHICLE_OWNER', 'SUPER_ADMIN')")
+    public ResponseEntity<byte[]> previewVehicleDocument(@AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String ownerId, @PathVariable String vehicleId, @PathVariable String docId) {
+        VehicleEntity vehicle = documentVehicle(principal, ownerId, vehicleId, false);
+        var doc = vehicleDocuments(vehicle).stream().filter(d -> docId.equals(d.get("id"))).findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle document not found"));
+        return privateFile(vehicle.getOwnerId(), docId, MediaType.parseMediaType((String) doc.get("mimeType")));
+    }
+
+    @PatchMapping("/{ownerId}/vehicles/{vehicleId}/documents/{docId}/verification")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Transactional
+    public Map<String, Object> reviewVehicleDocument(@AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String ownerId, @PathVariable String vehicleId, @PathVariable String docId,
+            @RequestBody Map<String, String> review) {
+        VehicleEntity vehicle = documentVehicle(principal, ownerId, vehicleId, true);
+        var docs = vehicleDocuments(vehicle);
+        var doc = docs.stream().filter(d -> docId.equals(d.get("id"))).findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle document not found"));
+        String status = review.get("status");
+        if (!"APPROVED".equals(status) && !"REJECTED".equals(status)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Expected APPROVED or REJECTED");
+        }
+        doc.put("status", status);
+        doc.remove("rejectionReason");
+        if ("REJECTED".equals(status)) doc.put("rejectionReason", review.get("reason"));
+        vehicle.setDocumentsJson(jsonHelper.toJson(docs));
+        return doc;
     }
 
     @GetMapping("/{ownerId}/vehicles")

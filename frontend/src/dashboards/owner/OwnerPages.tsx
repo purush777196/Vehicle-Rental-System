@@ -230,6 +230,9 @@ export const OwnerVehiclesPage: React.FC = () => {
           <Button size="sm" variant="outline" onClick={() => navigate(`/owner/vehicles/${v.id}/images`)}>
             Manage Images
           </Button>
+          <Button size="sm" variant="outline" onClick={() => navigate(`/owner/vehicles/${v.id}/documents`)}>
+            Documents
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -263,7 +266,7 @@ export const OwnerVehiclesPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="My Fleet Listings"
-        subtitle="Add new vehicles, upload RC/insurance previews, and track approval status."
+        subtitle="Add new vehicles, manage RC, insurance and PUC documents, and track approval status."
         actions={
           <Button size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => navigate('/owner/vehicles/new')}>
             Add Vehicle

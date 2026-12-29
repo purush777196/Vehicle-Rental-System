@@ -60,6 +60,10 @@ Content-Type: `application/json` (except multipart uploads)
   - Super admins can use `PATCH /api/owners/{ownerId}/documents/{docId}/verification` with the exact `uploadedAt` from the reviewed list entry, `status` (APPROVED or REJECTED), and optional rejection `reason`. A stale timestamp returns 409. Owner approval remains separate.
 - `GET /api/owners/{ownerId}/verification` & `/verification-status`
 - `GET /api/owners/{ownerId}/vehicles`, `PUT /api/owners/{ownerId}/vehicles/{vehicleId}`, `PATCH /api/owners/{ownerId}/vehicles/{vehicleId}/archive`, `GET /api/owners/{ownerId}/vehicles/{vehicleId}/approval-status`
+- `GET /api/owners/{ownerId}/vehicles/{vehicleId}/documents` lists private RC, insurance and PUC records for the owner or a super admin. Append `/{docId}` to retrieve the file with authentication and no caching.
+- Owners can POST multipart fields `documentType` (RC, INSURANCE or PUC), `expiryDate` (YYYY-MM-DD), and `file` (PDF, JPG or PNG up to 5 MB) to the same collection. Include the current `replaceId` to replace a document. A replacement gets a new ID and PENDING status.
+- Super admins can PATCH `/api/owners/{ownerId}/vehicles/{vehicleId}/documents/{docId}/verification` with `status` (APPROVED or REJECTED) and optional `reason`.
+- Apply Flyway V5 for private file storage and V7 for vehicle document metadata. Demo uploads remain in memory only.
 
 ## Pricing & Bookings (`/api/pricing`, `/api/bookings`)
 - `POST /api/pricing/calculate` — Server-side `BigDecimal` quote (base rate, duration, weekend/seasonal multipliers, addons, insurance, coupon/loyalty discount, 18% GST, refundable deposit)

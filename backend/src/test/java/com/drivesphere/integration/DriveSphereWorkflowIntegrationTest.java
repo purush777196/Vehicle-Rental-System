@@ -50,6 +50,49 @@ class DriveSphereWorkflowIntegrationTest {
     }
 
     @Test
+    @org.springframework.test.context.jdbc.Sql("/db/migration/V5__owner_document_files.sql")
+    @org.springframework.test.annotation.DirtiesContext
+    void ownerVehicleDocuments() throws Exception {
+        String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String admin = "Bearer " + login("aditya.menon@drivesphere.in", "DriveSphere@123");
+        String other = "Bearer " + login("karan.singhania@example.in", "DriveSphere@123");
+        String path = "/api/owners/own-01/vehicles/veh-001/documents";
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "proof.pdf", "application/pdf", "%PDF-1.7".getBytes());
+        mockMvc.perform(multipart(path.replace("veh-001", "veh-003")).file(file).param("documentType", "RC")
+                .param("expiryDate", "2035-06-30").header("Authorization", owner)).andExpect(status().isForbidden());
+        for (byte[] invalid : java.util.List.of("invalid".getBytes(), new byte[5242881])) {
+            mockMvc.perform(multipart(path).file(new org.springframework.mock.web.MockMultipartFile("file", "fake.pdf",
+                    "application/pdf", invalid)).param("documentType", "RC").param("expiryDate", "2035-06-30")
+                    .header("Authorization", owner)).andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(multipart(path).file(file).param("documentType", "PUC").param("expiryDate", "2027-02-30")
+                .header("Authorization", owner)).andExpect(status().isBadRequest());
+        for (String type : java.util.List.of("RC", "INSURANCE", "PUC")) {
+            var saved = mockMvc.perform(multipart(path).file(file).param("documentType", type)
+                    .param("expiryDate", "2035-06-30").header("Authorization", owner)).andExpect(status().isOk()).andReturn();
+            String id = objectMapper.readTree(saved.getResponse().getContentAsString()).get("id").asText();
+            String url = path + "/" + id;
+            mockMvc.perform(get(url).header("Authorization", other)).andExpect(status().isForbidden());
+            var preview = mockMvc.perform(get(url).header("Authorization", owner)).andExpect(status().isOk()).andReturn();
+            assertArrayEquals(file.getBytes(), preview.getResponse().getContentAsByteArray());
+            assertTrue(preview.getResponse().getHeader("Cache-Control").contains("no-store"));
+            String decision = objectMapper.writeValueAsString(Map.of("status", "APPROVED"));
+            mockMvc.perform(patch(url + "/verification").header("Authorization", owner)
+                    .contentType(MediaType.APPLICATION_JSON).content(decision)).andExpect(status().isForbidden());
+            mockMvc.perform(patch(url + "/verification").header("Authorization", admin)
+                    .contentType(MediaType.APPLICATION_JSON).content(decision)).andExpect(status().isOk());
+            var replaced = mockMvc.perform(multipart(path).file(file).param("documentType", type).param("replaceId", id)
+                    .param("expiryDate", "2036-01-01").header("Authorization", owner)).andExpect(status().isOk()).andReturn();
+            assertEquals("PENDING", objectMapper.readTree(replaced.getResponse().getContentAsString()).path("status").asText());
+            mockMvc.perform(get(url).header("Authorization", admin)).andExpect(status().isNotFound());
+        }
+        var list = mockMvc.perform(get(path).header("Authorization", owner)).andExpect(status().isOk()).andReturn();
+        assertEquals(3, objectMapper.readTree(list.getResponse().getContentAsString()).size());
+        var detail = mockMvc.perform(get("/api/owners/own-01/vehicles").header("Authorization", owner)).andReturn();
+        assertFalse(detail.getResponse().getContentAsString().contains("proof.pdf"));
+    }
+
+    @Test
     @org.springframework.test.context.jdbc.Sql("/db/migration/V6__vehicle_images.sql")
     @org.springframework.test.annotation.DirtiesContext
     void ownerVehicleImages() throws Exception {
