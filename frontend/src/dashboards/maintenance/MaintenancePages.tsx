@@ -154,6 +154,13 @@ export const MaintenanceOverviewPage: React.FC = () => {
       return !Number.isNaN(t) && t >= nowMs && t <= sevenDaysMs;
     })
     .sort((a, b) => new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime());
+  const recentActivity = [...filteredMaintenance]
+    .sort(
+      (a, b) =>
+        new Date(b.completedDate || b.scheduledDate).getTime() -
+        new Date(a.completedDate || a.scheduledDate).getTime()
+    )
+    .slice(0, 5);
 
   return (
     <div className="space-y-6">
@@ -585,6 +592,32 @@ export const MaintenanceOverviewPage: React.FC = () => {
             View Service History
           </Link>
         </div>
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Recent Maintenance Activity</h2>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View All Activity
+          </Link>
+        </div>
+        {recentActivity.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">No recent maintenance activity recorded.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {recentActivity.map((m) => (
+              <div key={m.id} className="py-2.5 flex justify-between items-center gap-2">
+                <div>
+                  <p className="font-bold">{m.vehicleName} ({m.registrationNumber})</p>
+                  <p className="text-slate-500">{m.notes || m.type.replace(/_/g, ' ')}</p>
+                </div>
+                <span className="text-slate-500 whitespace-nowrap">
+                  {m.completedDate || m.scheduledDate}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );
