@@ -286,7 +286,7 @@ export const ownerService = {
   async updateOwnerVehicle(
     ownerId: string,
     vehicleId: string,
-    patch: Partial<Vehicle>
+    patch: Omit<Partial<Vehicle>, 'pricing'> & { pricing?: Partial<Vehicle['pricing']> }
   ): Promise<Vehicle> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.put<Vehicle>(`/owners/${ownerId}/vehicles/${vehicleId}`, patch);
@@ -299,14 +299,31 @@ export const ownerService = {
     if (!existing) {
       throw new Error('Vehicle not found');
     }
-    if (existing.ownerId !== ownerId) {
+    const user = useAppStore.getState().currentUser;
+    const authenticated = repo.owners.find(o => o.id === user?.id || o.email.toLowerCase() === user?.email.toLowerCase());
+    if (existing.ownerId !== ownerId || authenticated?.id !== ownerId) {
       throw new Error('Unauthorized: you can only edit your own vehicles');
+    }
+    const key = (value: string) => value.replace(/[ -]/g, '').toUpperCase();
+    if (patch.registrationNumber && repo.vehicles.some(v =>
+      v.id !== vehicleId && key(v.registrationNumber) === key(patch.registrationNumber!))) {
+      throw new Error('Vehicle with this registration number already exists');
     }
     const merged: Vehicle = {
       ...existing,
       ...patch,
       pricing: patch.pricing ? { ...existing.pricing, ...patch.pricing } : existing.pricing,
     };
+    const identity = ['brand', 'model', 'year', 'category', 'fuelType', 'transmission', 'seatingCapacity',
+      'registrationDate', 'registrationExpiry', 'registrationState', 'registrationAuthority'] as const;
+    if (identity.some(field => existing[field] !== merged[field]) ||
+        key(existing.registrationNumber) !== key(merged.registrationNumber)) {
+      merged.approvalStatus = 'PENDING';
+      merged.status = 'PENDING_APPROVAL';
+      merged.approvalSubmittedAt = new Date().toISOString();
+      merged.approvalReviewedAt = undefined;
+      merged.approvalRejectionReason = undefined;
+    }
     repo.updateVehicle(vehicleId, merged);
     return merged;
   },

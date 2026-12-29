@@ -44,6 +44,43 @@ class DriveSphereWorkflowIntegrationTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void ownerVehicleEditing() throws Exception {
+        String token = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String path = "/api/owners/own-01/vehicles/";
+        String url = path + "veh-001";
+        mockMvc.perform(put(path + "veh-003").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+        mockMvc.perform(put(url).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("registrationNumber", "ka 01ds1002"))))
+                .andExpect(status().isConflict());
+        for (var invalid : java.util.List.of(Map.of("year", "bad"), Map.of("pricing", Map.of("dailyRate", 0)),
+                Map.of("registrationDate", "2039-01-01"), Map.of("fuelType", "bad"))) {
+            mockMvc.perform(put(url).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsBytes(invalid))).andExpect(status().isBadRequest());
+        }
+        var before = mockMvc.perform(get("/api/bookings").header("Authorization", token))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(before.getResponse().getContentAsString().contains("bkg-001"));
+        var rate = mockMvc.perform(put(url).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("pricing", Map.of("dailyRate", 3210),
+                        "registrationNumber", "ka01ds1001")))).andExpect(status().isOk()).andReturn();
+        JsonNode saved = objectMapper.readTree(rate.getResponse().getContentAsString());
+        assertEquals("APPROVED", saved.path("approvalStatus").asText());
+        assertEquals(3210, saved.path("pricing").path("dailyRate").asInt());
+        var changed = mockMvc.perform(put(url).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("model", "Creta Plus", "approvalStatus", "APPROVED"))))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode result = objectMapper.readTree(changed.getResponse().getContentAsString());
+        assertEquals("PENDING_APPROVAL", result.path("status").asText());
+        assertEquals("PENDING", result.path("approvalStatus").asText());
+        var after = mockMvc.perform(get("/api/bookings").header("Authorization", token))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(objectMapper.readTree(before.getResponse().getContentAsString()),
+                objectMapper.readTree(after.getResponse().getContentAsString()));
+    }
+
+    @Test
     void ownerVehicleRegistration() throws Exception {
         String token = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
         Map<String, Object> body = new java.util.HashMap<>(Map.of(

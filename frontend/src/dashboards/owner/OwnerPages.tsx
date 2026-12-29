@@ -221,7 +221,10 @@ export const OwnerVehiclesPage: React.FC = () => {
       key: 'actions',
       header: 'Actions',
       render: (v) => (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => navigate(`/owner/vehicles/${v.id}/edit`)}>
+            Edit Vehicle
+          </Button>
           <Button
             size="sm"
             variant="outline"

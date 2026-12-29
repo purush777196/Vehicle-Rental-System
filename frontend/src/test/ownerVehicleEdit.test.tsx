@@ -33,6 +33,26 @@ describe('OwnerVehicleEditPage', () => {
     expect(await screen.findByText(/unauthorized/i)).toBeInTheDocument();
   });
 
+  it('prefills the vehicle and discards changes on cancel', async () => {
+    const user = userEvent.setup();
+    const repo = useMockRepository.getState();
+    const vehicle = repo.vehicles.find(v => v.ownerId === repo.owners[0].id)!;
+    render(
+      <MemoryRouter initialEntries={[`/owner/vehicles/${vehicle.id}/edit`]}>
+        <Routes>
+          <Route path="/owner/vehicles/:vehicleId/edit" element={<OwnerVehicleEditPage />} />
+          <Route path="/owner/vehicles" element={<div>Vehicles List</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const model = screen.getByLabelText('Model');
+    expect(model).toHaveValue(vehicle.model);
+    await user.clear(model);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Vehicles List')).toBeInTheDocument();
+    expect(useMockRepository.getState().vehicles.find(v => v.id === vehicle.id)).toEqual(vehicle);
+  });
+
   it('edits and saves an owned vehicle while preserving other fields', async () => {
     const user = userEvent.setup();
     const repo = useMockRepository.getState();
@@ -66,6 +86,8 @@ describe('OwnerVehicleEditPage', () => {
     });
 
     const updated = useMockRepository.getState().vehicles.find((v) => v.id === ownVehicle.id)!;
+    expect(updated.approvalStatus).toBe(ownVehicle.approvalStatus);
+    expect(updated.name).toBe(ownVehicle.name);
     expect(updated.city).toBe('Pune');
     expect(updated.pricing.dailyRate).toBe(3200);
     expect(updated.ownerId).toBe(ownVehicle.ownerId);
