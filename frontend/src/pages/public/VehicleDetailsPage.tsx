@@ -471,7 +471,7 @@ export const VehicleDetailsPage: React.FC = () => {
               </div>
               <div>
                 <p className="text-[10px] uppercase text-slate-400">Monthly</p>
-                <p className="text-sm font-bold tabular-nums">{formatINR(vehicle.pricing.monthlyRate, true)}</p>
+                <p className="text-sm font-bold tabular-nums">{formatINR(vehicle.pricing.monthlyRate)}</p>
               </div>
             </div>
 

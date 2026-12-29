@@ -451,31 +451,31 @@ public class VehicleCatalogService {
         } catch (NumberFormatException e) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid rental pricing");
         }
-        BigDecimal daily = v.getDailyRate();
-        if (daily.signum() <= 0 || daily.stripTrailingZeros().scale() > 2
-                || daily.compareTo(new BigDecimal("416666666.66")) > 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a positive daily price with at most two decimal places");
-        }
     }
 
-    @SuppressWarnings("unchecked")
-    private void applyPricingMap(VehicleEntity v, Object pricingObj) {
-        if (!(pricingObj instanceof Map<?, ?> map)) {
-            if (v.getDailyRate() == null) {
-                v.setDailyRate(new BigDecimal("2500"));
-                v.setHourlyRate(new BigDecimal("350"));
-                v.setWeeklyRate(new BigDecimal("15500"));
-                v.setMonthlyRate(new BigDecimal("55000"));
+    // NUMERIC(12,2) stores INR exactly. Reject excess precision before the database rounds it.
+    private static BigDecimal rate(Map<?, ?> pricing, String key, BigDecimal fallback) {
+        BigDecimal value = fallback;
+        if (pricing.containsKey(key)) {
+            String raw = String.valueOf(pricing.get(key));
+            if (!raw.matches("[0-9]{1,10}([.][0-9]{1,2})?")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, key + " must be an INR price with up to two decimal places");
             }
-            return;
+            value = new BigDecimal(raw);
         }
-        Map<String, Object> p = (Map<String, Object>) map;
-        BigDecimal daily = p.containsKey("dailyRate") ? new BigDecimal(String.valueOf(p.get("dailyRate")))
-                : (v.getDailyRate() != null ? v.getDailyRate() : new BigDecimal("2500"));
+        if (value == null || value.signum() <= 0 || value.compareTo(new BigDecimal("9999999999.99")) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, key + " must be positive and fit the supported price range");
+        }
+        return value.setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private void applyPricingMap(VehicleEntity v, Map<?, ?> p) {
+        BigDecimal daily = rate(p, "dailyRate", v.getDailyRate());
         v.setDailyRate(daily);
-        if (v.getHourlyRate() == null || p.containsKey("hourlyRate")) v.setHourlyRate(p.containsKey("hourlyRate") ? new BigDecimal(String.valueOf(p.get("hourlyRate"))) : daily.divide(BigDecimal.valueOf(8), 0, java.math.RoundingMode.HALF_UP));
-        if (v.getWeeklyRate() == null || p.containsKey("weeklyRate")) v.setWeeklyRate(p.containsKey("weeklyRate") ? new BigDecimal(String.valueOf(p.get("weeklyRate"))) : daily.multiply(new BigDecimal("6.2")));
-        if (v.getMonthlyRate() == null || p.containsKey("monthlyRate")) v.setMonthlyRate(p.containsKey("monthlyRate") ? new BigDecimal(String.valueOf(p.get("monthlyRate"))) : daily.multiply(new BigDecimal("23")));
+        v.setHourlyRate(rate(p, "hourlyRate", v.getHourlyRate() != null ? v.getHourlyRate()
+                : daily.divide(BigDecimal.valueOf(8), 2, java.math.RoundingMode.HALF_UP).max(new BigDecimal("0.01"))));
+        v.setWeeklyRate(rate(p, "weeklyRate", v.getWeeklyRate() != null ? v.getWeeklyRate() : daily.multiply(new BigDecimal("6.2"))));
+        v.setMonthlyRate(rate(p, "monthlyRate", v.getMonthlyRate() != null ? v.getMonthlyRate() : daily.multiply(BigDecimal.valueOf(23))));
         if (p.containsKey("securityDeposit")) v.setSecurityDeposit(new BigDecimal(String.valueOf(p.get("securityDeposit"))));
         if (p.containsKey("weekendMultiplier")) v.setWeekendMultiplier(new BigDecimal(String.valueOf(p.get("weekendMultiplier"))));
         if (p.containsKey("seasonalMultiplier")) v.setSeasonalMultiplier(new BigDecimal(String.valueOf(p.get("seasonalMultiplier"))));

@@ -36,6 +36,17 @@ describe('Rental Price Calculation & Detailed Cost Breakdown', () => {
     useAppStore.getState().loginAsDemoRole('CUSTOMER');
   });
 
+  it('keeps paise when multiplying rates and rounding GST', () => {
+    const quote = calculateBookingPrice({
+      vehicle: { ...sampleVehicle, pricing: { ...sampleVehicle.pricing, dailyRate: 100.25, discountPercent: 0 } },
+      pickupDate: '2030-01-01T09:00', returnDate: '2030-01-04T09:00',
+      durationType: 'DAILY', selectedAddonIds: [], insurancePlan: 'BASIC',
+    });
+    expect(quote.baseAmount).toBe(300.75);
+    expect(quote.taxAmount).toBe(54.14);
+    expect(quote.totalPayable).toBe(354.89);
+  });
+
   it('supports hourly, daily, weekly, and monthly rates with subtotal, discounts, 18% GST, and separate deposit', () => {
     // Hourly (4 hours)
     const hourly = calculateBookingPrice({
@@ -56,7 +67,7 @@ describe('Rental Price Calculation & Detailed Cost Breakdown', () => {
     expect(hourly.discountAmount).toBe(160); // 10% vehicle discount on base
     expect(hourly.taxRatePercent).toBe(GST_TAX_PERCENT);
     expect(hourly.taxableAmount).toBe(hourly.subtotal - hourly.discountAmount);
-    expect(hourly.taxAmount).toBe(Math.round(hourly.taxableAmount * 0.18));
+    expect(hourly.taxAmount).toBe(403.20);
     expect(hourly.totalPayable).toBe(hourly.taxableAmount + hourly.taxAmount);
     expect(hourly.securityDeposit).toBe(5000);
 

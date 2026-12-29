@@ -122,6 +122,7 @@ export const OwnerListingPreviewPage: React.FC = () => {
               <span>Hourly: {formatINR(vehicle.pricing.hourlyRate)}</span>
               <span>•</span>
               <span>Weekly: {formatINR(vehicle.pricing.weeklyRate)}</span>
+              <span>Monthly: {formatINR(vehicle.pricing.monthlyRate)}</span>
             </div>
           </div>
 

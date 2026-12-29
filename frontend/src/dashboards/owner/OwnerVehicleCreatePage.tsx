@@ -125,10 +125,10 @@ export const OwnerVehicleCreatePage: React.FC = () => {
       images: getVehicleGalleryImages(values.category, vehicleName),
       features: [],
       pricing: {
-        hourlyRate: Math.round(values.dailyRate / 8),
+        hourlyRate: Math.max(0.01, Math.round(values.dailyRate * 100 / 8) / 100),
         dailyRate: values.dailyRate,
-        weeklyRate: Math.round(values.dailyRate * 6.2),
-        monthlyRate: Math.round(values.dailyRate * 24),
+        weeklyRate: Math.round(values.dailyRate * 620) / 100,
+        monthlyRate: Math.round(values.dailyRate * 2400) / 100,
         securityDeposit: Math.round(values.dailyRate * 2),
         weekendMultiplier: 1.15,
         seasonalMultiplier: 1,

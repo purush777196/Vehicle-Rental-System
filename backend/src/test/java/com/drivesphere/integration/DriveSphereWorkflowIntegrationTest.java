@@ -51,6 +51,44 @@ class DriveSphereWorkflowIntegrationTest {
 
     @Test
     @org.springframework.test.annotation.DirtiesContext
+    void ownerRentalRates() throws Exception {
+        String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String customer = "Bearer " + login("aarav.sharma@example.in", "DriveSphere@123");
+        String url = "/api/owners/me/vehicles/veh-001";
+        var rates = Map.of("dailyRate", 1234.56, "weeklyRate", 7000.25, "monthlyRate", 25500.99);
+        String body = objectMapper.writeValueAsString(Map.of("pricing", rates));
+        mockMvc.perform(put(url.replace("veh-001", "veh-003")).header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        for (var field : rates.keySet()) {
+            for (var invalid : java.util.List.of(0, -1, 1.001)) {
+                mockMvc.perform(put(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("pricing", Map.of(field, invalid)))))
+                        .andExpect(status().isBadRequest());
+            }
+        }
+        var before = mockMvc.perform(get("/api/bookings").header("Authorization", owner))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        mockMvc.perform(put(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andExpect(status().isOk());
+        assertEquals(before, mockMvc.perform(get("/api/bookings").header("Authorization", owner))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        Instant start = Instant.now().plus(60, ChronoUnit.DAYS);
+        for (String tier : java.util.List.of("DAILY", "WEEKLY", "MONTHLY")) {
+            int days = switch (tier) { case "WEEKLY" -> 7; case "MONTHLY" -> 30; default -> 1; };
+            var booking = mockMvc.perform(post("/api/bookings").header("Authorization", customer)
+                    .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(Map.of(
+                            "vehicleId", "veh-001", "durationType", tier, "pickupDate", start.toString(),
+                            "returnDate", start.plus(days * 2L, ChronoUnit.DAYS).toString()))))
+                    .andExpect(status().isCreated()).andReturn();
+            var expected = java.math.BigDecimal.valueOf(rates.get(tier.toLowerCase() + "Rate")).multiply(java.math.BigDecimal.TWO);
+            var actual = objectMapper.readTree(booking.getResponse().getContentAsString()).path("baseAmount").decimalValue();
+            assertEquals(0, actual.compareTo(expected));
+            start = start.plus(70, ChronoUnit.DAYS);
+        }
+    }
+
+    @Test
+    @org.springframework.test.annotation.DirtiesContext
     void vehicleSpecifications() throws Exception {
         String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
         String path = "/api/owners/me/vehicles/veh-001";

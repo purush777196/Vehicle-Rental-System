@@ -211,8 +211,18 @@ export function validateBookingDates(pickupDate: string, returnDate: string): { 
   return { valid: true };
 }
 
+function paise(amount: number): number {
+  return Number.isFinite(amount) ? Math.max(0, Math.round(amount * 100)) : 0;
+}
+
+// Round half up to one paise, using integer basis points for percentage charges.
+function percentage(amount: number, percent: number): number {
+  const units = BigInt(paise(amount)) * BigInt(Math.round(percent * 100));
+  return Number((units + 5000n) / 10000n) / 100;
+}
+
 function clampNonNegative(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  return paise(value) / 100;
 }
 
 export function calculateBookingPrice(input: PriceCalculationInput): PriceCalculationResult {
@@ -256,23 +266,23 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
 
   if (input.durationType === 'HOURLY') {
     durationUnits = totalHours;
-    baseAmount = durationUnits * hourlyRate;
+    baseAmount = durationUnits * paise(hourlyRate) / 100;
   } else if (input.durationType === 'WEEKLY') {
     durationUnits = Math.max(1, Math.ceil(rawDays / 7));
-    baseAmount = durationUnits * weeklyRate;
+    baseAmount = durationUnits * paise(weeklyRate) / 100;
   } else if (input.durationType === 'MONTHLY') {
     durationUnits = Math.max(1, Math.ceil(rawDays / 30));
-    baseAmount = durationUnits * monthlyRate;
+    baseAmount = durationUnits * paise(monthlyRate) / 100;
   } else {
     durationUnits = rawDays;
-    baseAmount = durationUnits * dailyRate;
+    baseAmount = durationUnits * paise(dailyRate) / 100;
   }
 
   baseAmount = clampNonNegative(baseAmount);
 
   const weekendApplies = isWeekend(start) || isWeekend(end);
   const weekendSurcharge = weekendApplies
-    ? clampNonNegative(baseAmount * Math.max(0, input.vehicle.pricing.weekendMultiplier - 1))
+    ? percentage(baseAmount, Math.max(0, input.vehicle.pricing.weekendMultiplier - 1) * 100)
     : 0;
 
   const { selectedAddonIds: sanitizedAddons, addonQuantities } = sanitizeAddonSelection(
@@ -299,9 +309,9 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
   );
 
   const vehicleDiscountPct = Math.max(0, Math.min(100, input.vehicle.pricing.discountPercent || 0));
-  const vehicleDiscount = clampNonNegative((baseAmount * vehicleDiscountPct) / 100);
+  const vehicleDiscount = percentage(baseAmount, vehicleDiscountPct);
   const couponPercent = Math.max(0, Math.min(100, input.couponDiscountPercent || 0));
-  const rawPercentDiscount = couponPercent ? clampNonNegative((subtotal * couponPercent) / 100) : 0;
+  const rawPercentDiscount = couponPercent ? percentage(subtotal, couponPercent) : 0;
   const maxCouponCap =
     typeof input.couponMaxDiscount === 'number' && input.couponMaxDiscount > 0
       ? input.couponMaxDiscount
@@ -310,7 +320,7 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
   const couponFlat = Math.min(Math.max(0, input.couponFlatDiscount ?? 0), maxCouponCap);
 
   const rewardPercent = Math.max(0, Math.min(100, input.rewardDiscountPercent || 0));
-  const rawRewardPct = rewardPercent ? clampNonNegative((subtotal * rewardPercent) / 100) : 0;
+  const rawRewardPct = rewardPercent ? percentage(subtotal, rewardPercent) : 0;
   const maxRewardCap =
     typeof input.rewardMaxDiscount === 'number' && input.rewardMaxDiscount > 0
       ? input.rewardMaxDiscount
@@ -320,9 +330,9 @@ export function calculateBookingPrice(input: PriceCalculationInput): PriceCalcul
 
   const rawDiscount =
     vehicleDiscount + couponPercentDiscount + couponFlat + rewardPercentDiscount + rewardFlat;
-  const discountAmount = clampNonNegative(Math.min(subtotal * 0.5, rawDiscount));
+  const discountAmount = clampNonNegative(Math.min(percentage(subtotal, 50), rawDiscount));
   const taxableAmount = clampNonNegative(subtotal - discountAmount);
-  const taxAmount = clampNonNegative(taxableAmount * GST_TAX_RATE);
+  const taxAmount = percentage(taxableAmount, GST_TAX_PERCENT);
   const totalPayable = clampNonNegative(taxableAmount + taxAmount);
 
   return {
