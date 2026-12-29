@@ -30,6 +30,7 @@ import {
   notificationService,
 } from '../../services/notificationService';
 import { DrivingLicenceSection, DrivingLicenceStatusCard } from './DrivingLicenceSection';
+import { CustomerSavedAddressesSection } from './CustomerSavedAddressesSection';
 import { useAppStore } from '../../store/appStore';
 import type {
   CustomerNotificationPreferences,
@@ -574,6 +575,8 @@ export const CustomerProfilePage: React.FC = () => {
           </div>
         </Card>
       </div>
+
+      <CustomerSavedAddressesSection />
 
       <DrivingLicenceSection
         profile={profile}

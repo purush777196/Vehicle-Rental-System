@@ -12,7 +12,7 @@
 
 ## Dashboard Routes (Nested)
 
-- `/customer` (`browse`, `book`, `bookings`, `favorites`, `payments`, `offers`, `loyalty`, `invoices`, `reviews`, `notifications`, `notification-preferences`, `support`, `profile`)
+- `/customer` (`browse`, `book`, `bookings`, `favorites`, `payments`, `offers`, `loyalty`, `addresses`, `invoices`, `reviews`, `notifications`, `notification-preferences`, `support`, `profile`)
 - `/owner` (`vehicles`, `pricing`, `bookings`, `earnings`, `profile`)
 - `/fleet` (`inventory`, `branches`, `telemetry`, `compliance`, `reports`)
 - `/booking-manager` (`reservations`, `schedule`, `requests`, `create`, `reports`)
