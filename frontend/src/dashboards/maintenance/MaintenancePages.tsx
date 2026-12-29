@@ -19,17 +19,48 @@ import { toast } from 'sonner';
 
 export const MaintenanceOverviewPage: React.FC = () => {
   const { maintenance, vehicles, spareParts } = useMockRepository();
+  const [startDateInput, setStartDateInput] = useState('');
+  const [endDateInput, setEndDateInput] = useState('');
+  const [appliedRange, setAppliedRange] = useState<{ start: string; end: string } | null>(null);
+
+  const filteredMaintenance = appliedRange
+    ? maintenance.filter((m) => {
+        const dateStr = (m.scheduledDate || '').slice(0, 10);
+        if (appliedRange.start && dateStr < appliedRange.start) return false;
+        if (appliedRange.end && dateStr > appliedRange.end) return false;
+        return true;
+      })
+    : maintenance;
+
+  const handleApplyDateFilter = () => {
+    if (startDateInput && endDateInput && startDateInput > endDateInput) {
+      toast.error('Start date cannot be after end date.');
+      return;
+    }
+    if (!startDateInput && !endDateInput) {
+      setAppliedRange(null);
+      return;
+    }
+    setAppliedRange({ start: startDateInput, end: endDateInput });
+  };
+
+  const handleClearDateFilter = () => {
+    setStartDateInput('');
+    setEndDateInput('');
+    setAppliedRange(null);
+  };
+
   const inMaint = vehicles.filter((v) => v.status === 'MAINTENANCE').length;
-  const upcoming = maintenance.filter((m) => m.status === 'SCHEDULED').length;
-  const overdue = maintenance.filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY').length;
-  const completed = maintenance.filter((m) => m.status === 'COMPLETED').length;
-  const pendingRequests = maintenance.filter((m) => m.status === 'SCHEDULED' || m.status === 'IN_PROGRESS').length;
-  const upcomingSchedule = maintenance
+  const upcoming = filteredMaintenance.filter((m) => m.status === 'SCHEDULED').length;
+  const overdue = filteredMaintenance.filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY').length;
+  const completed = filteredMaintenance.filter((m) => m.status === 'COMPLETED').length;
+  const pendingRequests = filteredMaintenance.filter((m) => m.status === 'SCHEDULED' || m.status === 'IN_PROGRESS').length;
+  const upcomingSchedule = filteredMaintenance
     .filter((m) => m.status === 'SCHEDULED')
     .sort((a, b) => new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime())
     .slice(0, 3);
   const technicianAssignments = Object.entries(
-    maintenance
+    filteredMaintenance
       .filter((m) => m.status !== 'COMPLETED' && m.technicianName)
       .reduce<Record<string, number>>((acc, m) => {
         acc[m.technicianName] = (acc[m.technicianName] || 0) + 1;
@@ -42,16 +73,16 @@ export const MaintenanceOverviewPage: React.FC = () => {
     ['SCHEDULED', 'IN_PROGRESS', 'OVERDUE', 'EMERGENCY', 'COMPLETED'] as const
   ).map((status) => ({
     status,
-    count: maintenance.filter((m) => m.status === status).length,
+    count: filteredMaintenance.filter((m) => m.status === status).length,
   }));
-  const openBreakdowns = maintenance
+  const openBreakdowns = filteredMaintenance
     .filter((m) => (m.status === 'EMERGENCY' || m.type === 'BREAKDOWN_REPAIR') && m.status !== 'COMPLETED')
     .sort((a, b) => new Date(b.scheduledDate).getTime() - new Date(a.scheduledDate).getTime());
   const lowStockParts = spareParts.filter((p) => p.stockQty <= p.reorderLevel);
-  const topCostRecords = [...maintenance]
+  const topCostRecords = [...filteredMaintenance]
     .sort((a, b) => (b.actualCost || b.estimatedCost) - (a.actualCost || a.estimatedCost))
     .slice(0, 3);
-  const recentServiceHistory = maintenance
+  const recentServiceHistory = filteredMaintenance
     .filter((m) => m.status === 'COMPLETED')
     .sort(
       (a, b) =>
@@ -59,11 +90,38 @@ export const MaintenanceOverviewPage: React.FC = () => {
         new Date(a.completedDate || a.scheduledDate).getTime()
     )
     .slice(0, 3);
-  const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
+  const totalCost = filteredMaintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Maintenance Manager Hub" subtitle="Preventive service schedules, breakdown repairs, workshop load, and spare parts." />
+
+      <Card className="p-4">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <Input
+            label="Start Date"
+            type="date"
+            value={startDateInput}
+            onChange={(e) => setStartDateInput(e.target.value)}
+          />
+          <Input
+            label="End Date"
+            type="date"
+            value={endDateInput}
+            onChange={(e) => setEndDateInput(e.target.value)}
+          />
+          <div className="flex items-center gap-2">
+            <Button type="button" size="md" onClick={handleApplyDateFilter}>
+              Apply Filter
+            </Button>
+            {appliedRange && (
+              <Button type="button" size="md" variant="outline" onClick={handleClearDateFilter}>
+                Clear Filter
+              </Button>
+            )}
+          </div>
+        </div>
+      </Card>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <StatCard title="Under Maintenance" value={inMaint} accentColor="amber" icon={<Wrench className="h-5 w-5" />} />
@@ -88,7 +146,7 @@ export const MaintenanceOverviewPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card className="space-y-3">
           <h2 className="text-base font-bold">Priority Breakdowns & Overdue Jobs</h2>
-          {maintenance
+          {filteredMaintenance
             .filter((m) => m.status === 'OVERDUE' || m.status === 'EMERGENCY' || m.priority === 'CRITICAL')
             .slice(0, 5)
             .map((m) => (
@@ -300,7 +358,7 @@ export const MaintenanceOverviewPage: React.FC = () => {
           <div>
             <h2 className="text-base font-bold">Maintenance Analytics</h2>
             <p className="text-xs text-slate-500">
-              Total Jobs: <strong>{maintenance.length}</strong> • Completed: <strong>{completed}</strong> • Total Expenditure: <strong>{formatINR(totalCost)}</strong>
+              Total Jobs: <strong>{filteredMaintenance.length}</strong> • Completed: <strong>{completed}</strong> • Total Expenditure: <strong>{formatINR(totalCost)}</strong>
             </p>
           </div>
           <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
