@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   BadgeCheck,
@@ -28,6 +29,10 @@ export const OperationsOverviewPage: React.FC = () => {
   const { bookings, inspections } = useMockRepository();
   const pickups = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP');
   const returns = bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'RETURN_PENDING');
+  const recentReturns = bookings
+    .filter((b) => b.status === 'COMPLETED')
+    .sort((a, b) => new Date(b.returnDate).getTime() - new Date(a.returnDate).getTime())
+    .slice(0, 5);
   const metrics = computeOperationsOverviewMetrics(bookings);
 
   return (
@@ -82,6 +87,30 @@ export const OperationsOverviewPage: React.FC = () => {
           )}
         </Card>
       </div>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Recent Returns</h2>
+          <Link to="/operations/returns" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View All Returns
+          </Link>
+        </div>
+        {recentReturns.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4 text-center">No completed returns recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {recentReturns.map((b) => (
+              <div key={b.id} className="py-2.5 flex justify-between items-center">
+                <div>
+                  <p className="font-bold">{b.referenceCode} • {b.vehicleName}</p>
+                  <p className="text-slate-500">Returned: {formatDateTime(b.returnDate)}</p>
+                </div>
+                <StatusBadge status={b.status} />
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 };
