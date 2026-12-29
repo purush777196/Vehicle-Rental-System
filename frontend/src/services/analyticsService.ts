@@ -1,6 +1,13 @@
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
+import {
+  computeCustomerRentalAnalytics,
+  type AnalyticsPeriodFilter,
+  type CustomerRentalAnalyticsSummary,
+} from '../utils/customerAnalytics';
 import { apiClient } from './apiClient';
+import { bookingService } from './bookingService';
+import { paymentService } from './paymentService';
 
 export interface MonthlyRevenueForecast {
   month: string;
@@ -40,5 +47,30 @@ export const analyticsService = {
       totalCustomers: repo.customers.length,
       totalOwners: repo.owners.length,
     };
+  },
+
+  async getCustomerRentalAnalytics(
+    customerId: string,
+    period: AnalyticsPeriodFilter = 'YEARLY'
+  ): Promise<CustomerRentalAnalyticsSummary> {
+    if (!ENV.USE_MOCK_API) {
+      const { data } = await apiClient.get<CustomerRentalAnalyticsSummary>(
+        '/customers/me/analytics',
+        { params: { period } }
+      );
+      return data;
+    }
+
+    const [bookings, payments] = await Promise.all([
+      bookingService.listCustomerBookings(customerId),
+      paymentService.listCustomerPayments(customerId),
+    ]);
+
+    return computeCustomerRentalAnalytics({
+      customerId,
+      bookings,
+      payments,
+      period,
+    });
   },
 };

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Award,
+  BarChart3,
   CalendarCheck,
   CalendarPlus,
   Car,
@@ -33,6 +34,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { PageHeader } from '../../components/common/PageHeader';
 import { VehicleCard } from '../../components/common/VehicleCard';
 import { ProgressBar } from '../../components/ui/Skeleton';
+import { computeCustomerRentalAnalytics } from '../../utils/customerAnalytics';
 import { computePointsSummary, getTierProgress } from '../../utils/loyaltyRules';
 import { formatDate, formatDateTime, formatINR, formatNumberIN } from '../../utils/formatters';
 
@@ -43,6 +45,7 @@ export const CustomerOverviewPage: React.FC = () => {
     coupons,
     customers,
     loyaltyTransactions,
+    payments,
     vehicles,
     favoriteVehicleIds,
     toggleCompare,
@@ -94,6 +97,12 @@ export const CustomerOverviewPage: React.FC = () => {
   const recommended = vehicles.filter((v) => v.status === 'AVAILABLE' && v.isRecommended).slice(0, 3);
   const loyaltySummary = computePointsSummary(loyaltyTransactions, myCustomerId);
   const loyaltyProgress = getTierProgress(loyaltySummary.earnedPoints);
+  const analyticsPreview = computeCustomerRentalAnalytics({
+    customerId: myCustomerId,
+    bookings,
+    payments,
+    period: 'YEARLY',
+  });
 
   return (
     <div className="space-y-6">
@@ -102,6 +111,11 @@ export const CustomerOverviewPage: React.FC = () => {
         subtitle="Manage your reservations, upcoming pickups, saved fleet, and invoices."
         actions={
           <>
+            <Link to="/customer/analytics">
+              <Button variant="outline" size="sm" leftIcon={<BarChart3 className="h-4 w-4" />}>
+                Rental Analytics
+              </Button>
+            </Link>
             <Link to="/customer/browse">
               <Button variant="outline" size="sm" leftIcon={<Car className="h-4 w-4" />}>
                 Browse Fleet
@@ -239,6 +253,46 @@ export const CustomerOverviewPage: React.FC = () => {
                 </div>
               </div>
             ))}
+          </div>
+        </Card>
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <BarChart3 className="h-5 w-5 text-[#2563EB]" /> Rental Analytics
+          </h2>
+          <Link to="/customer/analytics" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View Full Expense & Booking Analytics →
+          </Link>
+        </div>
+        <Card className="grid grid-cols-2 sm:grid-cols-4 gap-4 items-center">
+          <div>
+            <p className="text-xs text-slate-500">Total Rental Expenses</p>
+            <p className="text-lg font-extrabold tabular-nums">{formatINR(analyticsPreview.totalRentalExpenses)}</p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Total Rental Days</p>
+            <p className="text-lg font-extrabold tabular-nums">{formatNumberIN(analyticsPreview.totalRentalDays)} days</p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Promo Savings</p>
+            <p className="text-lg font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
+              {formatINR(analyticsPreview.totalDiscountsSaved)}
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs text-slate-500">Refunded</p>
+              <p className="text-lg font-extrabold tabular-nums text-[#16A34A]">
+                {formatINR(analyticsPreview.totalRefundedAmount)}
+              </p>
+            </div>
+            <Link to="/customer/analytics">
+              <Button size="sm" variant="outline">
+                Details
+              </Button>
+            </Link>
           </div>
         </Card>
       </div>

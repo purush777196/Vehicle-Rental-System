@@ -22,7 +22,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | `paymentService.ts` | `/api/payments`, `/api/refunds`, `/api/payouts` | `GET /payments`, `POST /payments` |
 | `invoiceService.ts` | `/api/invoices` | `GET /invoices/booking/{bookingId}` |
 | `supportService.ts` | `/api/support` | `GET /support/tickets`, `GET /support/tickets/my`, `POST /support/tickets`, `POST /support/tickets/{id}/messages`, `PATCH /support/tickets/{id}/close`, `PATCH /support/tickets/{id}` |
-| `analyticsService.ts` | `/api/analytics` | `GET /analytics/revenue-forecast`, `GET /analytics/summary` |
+| `analyticsService.ts` | `/api/analytics`, `/api/customers/me/analytics` | `GET /analytics/revenue-forecast`, `GET /analytics/summary`, `GET /customers/me/analytics?period` |
 | `notificationService.ts` | `/api/notifications`, `/api/customers/me/notification-preferences` | `GET /notifications`, `PATCH /notifications/{id}/read`, `PATCH /notifications/read-all`, `DELETE /notifications/{id}`, `GET /customers/me/notification-preferences`, `PUT /customers/me/notification-preferences` |
 | `adminService.ts` | `/api/admin` | `GET /admin/audit-logs`, `GET /admin/coupons` |
 
@@ -225,3 +225,11 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 ### Endpoint & Guarantees
 - `POST /api/pricing/calculate`: Accepts `{ vehicleId, pickupDate, returnDate, durationType, selectedAddonIds, addonQuantities, additionalDriver, insurancePlan, couponDiscountPercent, couponFlatDiscount }` and returns `{ validDates, totalHours, durationLabel, durationUnits, billableDays, baseAmount, weekendSurcharge, addonsAmount, additionalDriverAmount, insuranceAmount, subtotal, discountAmount, taxableAmount, taxRatePercent, taxAmount, securityDeposit, totalPayable }`.
 - **Add-on Eligibility & Conflict Validation:** The backend must validate each add-on's category compatibility against the selected vehicle category, enforce availability flags and maximum allowed quantities per booking, reject incompatible/duplicate add-on combinations, and recompute add-on, insurance, and final payable totals before persisting any reservation.
+
+## Pending Backend Integration: Customer Rental Expense Summary & Analytics (`GET /api/customers/me/analytics`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot customer rental analytics aggregation endpoint. Frontend `analyticsService.getCustomerRentalAnalytics` requests `GET /api/customers/me/analytics?period={MONTHLY|QUARTERLY|YEARLY}` when `VITE_USE_MOCK_API=false`, and derives all metrics deterministically from `bookingService.listCustomerBookings` and `paymentService.listCustomerPayments` via `computeCustomerRentalAnalytics` when `VITE_USE_MOCK_API=true`.
+
+### Endpoint & Guarantees
+- `GET /api/customers/me/analytics?period=MONTHLY|QUARTERLY|YEARLY`: Returns `{ period, totalBookings, completedRentals, cancelledBookings, totalRentalExpenses, averageRentalCost, totalRentalDays, totalDiscountsSaved, totalRefundedAmount, monthlyExpenses, statusDistribution, categoryUsage, frequentVehicles, expenseRows }`.
+- **Authenticated Customer Ownership:** Enforce `@PreAuthorize("hasRole('CUSTOMER')")` and derive `customerId` exclusively from the Spring Security `Authentication` principal so customers can only query and export their own booking and payment aggregates.
