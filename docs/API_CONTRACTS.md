@@ -11,6 +11,7 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 | `favoriteService.ts` | `/api/customers/me/favorites` | `GET /customers/me/favorites`, `POST /customers/me/favorites/{vehicleId}`, `DELETE /customers/me/favorites/{vehicleId}` |
 | `ownerService.ts` | `/api/owners` | `GET /owners`, `GET /owners/{id}/vehicles`, `POST /vehicles` |
 | `vehicleService.ts` | `/api/vehicles` | `GET /vehicles` (approved/active catalog & query filters), `GET /vehicles/{id}` |
+| `recommendationService.ts` | `/api/customers/me/recommendations`, `/api/customers/me/recently-viewed`, `/api/vehicles/{id}/similar` | `GET /customers/me/recommendations`, `GET /vehicles/{id}/similar`, `GET /customers/me/recently-viewed`, `POST /customers/me/recently-viewed/{vehicleId}`, `DELETE /customers/me/recently-viewed` |
 | `bookingService.ts` | `/api/bookings`, `/api/pricing` | `GET /bookings`, `POST /bookings`, `PATCH /bookings/{id}/status`, `POST /pricing/calculate` |
 | `couponService.ts` | `/api/promotions`, `/api/customers/me/coupons` | `GET /promotions/coupons`, `POST /promotions/coupons/validate`, `GET /customers/me/coupons/history` |
 | `loyaltyService.ts` | `/api/loyalty`, `/api/customers/me/loyalty` | `GET /customers/me/loyalty`, `GET /loyalty/rewards`, `POST /loyalty/rewards/{rewardId}/redeem`, `POST /loyalty/bookings/{bookingId}/award` |
@@ -233,3 +234,12 @@ All frontend service modules in `frontend/src/services/` target `VITE_API_BASE_U
 ### Endpoint & Guarantees
 - `GET /api/customers/me/analytics?period=MONTHLY|QUARTERLY|YEARLY`: Returns `{ period, totalBookings, completedRentals, cancelledBookings, totalRentalExpenses, averageRentalCost, totalRentalDays, totalDiscountsSaved, totalRefundedAmount, monthlyExpenses, statusDistribution, categoryUsage, frequentVehicles, expenseRows }`.
 - **Authenticated Customer Ownership:** Enforce `@PreAuthorize("hasRole('CUSTOMER')")` and derive `customerId` exclusively from the Spring Security `Authentication` principal so customers can only query and export their own booking and payment aggregates.
+
+## Pending Backend Integration: Personalized Recommendations & Recently Viewed (`recommendationService.ts`)
+
+> **Status:** Pending — `backend/` does not yet contain the Spring Boot recommendation and viewing history controllers. When `VITE_USE_MOCK_API=false`, `recommendationService` targets `/api/customers/me/recommendations`, `/api/vehicles/{vehicleId}/similar`, and `/api/customers/me/recently-viewed`. In demo mode (`VITE_USE_MOCK_API=true`), rule-based recommendations and capped deduplicated viewing history (up to 10 vehicles) run on top of `useMockRepository`.
+
+### Endpoints & Guarantees
+- `GET /api/customers/me/recommendations?limit=6`: Derives rule-based personalized suggestions from the authenticated customer's booking history, favorites, and category/price preferences (falling back to popular available vehicles for new customers without history) and excludes inactive, archived, unapproved, or unavailable vehicles.
+- `GET /api/vehicles/{vehicleId}/similar?limit=3`: Recommends active, available vehicles based on matching category, daily price band, and authenticated customer preferences.
+- `GET /api/customers/me/recently-viewed`, `POST /api/customers/me/recently-viewed/{vehicleId}`, `DELETE /api/customers/me/recently-viewed`: Track up to 10 unique recently viewed vehicles per authenticated customer and support clearing viewing history.
