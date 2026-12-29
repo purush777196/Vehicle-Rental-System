@@ -1,3 +1,4 @@
+import { isSafetyFeature } from '../../config/vehicleSafety';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -202,7 +203,19 @@ export const VehicleDetailsPage: React.FC = () => {
             fallbackImage={CATEGORY_IMAGE_MAP[vehicle.category]}
           />
 
-          <Card className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <Card className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div>
+              <p className="text-xs text-slate-500">Engine capacity</p>
+              <p className="text-sm font-bold mt-0.5">
+                {vehicle.fuelType === 'ELECTRIC' ? 'Not applicable' : vehicle.engineCapacityCc ? `${vehicle.engineCapacityCc} cc` : 'Not provided'}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Luggage capacity</p>
+              <p className="text-sm font-bold mt-0.5">
+                {vehicle.luggageCapacityLitres == null ? 'Not provided' : `${vehicle.luggageCapacityLitres} L`}
+              </p>
+            </div>
             <div>
               <p className="text-xs text-slate-500">Fuel</p>
               <p className="text-sm font-bold flex items-center gap-1.5 mt-0.5">
@@ -230,9 +243,11 @@ export const VehicleDetailsPage: React.FC = () => {
           </Card>
 
           <Card className="space-y-3">
+            <h2 className="text-base font-bold">Safety features</h2>
+            <p className="text-sm">{vehicle.features.filter(isSafetyFeature).join(' · ') || 'Not provided'}</p>
             <h2 className="text-base font-bold">Features, Amenities & Description</h2>
             <div className="flex flex-wrap gap-2">
-              {vehicle.features.map((f) => (
+              {vehicle.features.filter(f => !isSafetyFeature(f)).map((f) => (
                 <span
                   key={f}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium"

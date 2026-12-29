@@ -51,6 +51,7 @@ public class DomainMapper {
                 v.getCategory(), v.getFuelType(), v.getTransmission(), v.getSeatingCapacity(),
                 v.getRegistrationNumber(), v.getRegistrationDate(), v.getRegistrationState(),
                 v.getRegistrationAuthority(), v.getChassisNumber(), v.getColor(),
+                v.getEngineCapacityCc(), v.getLuggageCapacityLitres(),
                 v.getMileageKmpl(), v.getOdometerKm(), v.getFuelLevelPercent(),
                 v.getBranchId(), v.getCity(), v.getLocationName(),
                 v.getOwnerId(), v.getOwnerName(), v.getStatus(), v.getApprovalStatus(),

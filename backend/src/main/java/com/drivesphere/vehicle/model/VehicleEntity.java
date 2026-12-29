@@ -66,6 +66,12 @@ public class VehicleEntity {
     @Column(nullable = false, length = 40)
     private String color;
 
+    @Column(name = "engine_capacity_cc")
+    private Integer engineCapacityCc;
+
+    @Column(name = "luggage_capacity_litres")
+    private Integer luggageCapacityLitres;
+
     @Column(name = "mileage_kmpl", nullable = false, precision = 8, scale = 2)
     private BigDecimal mileageKmpl = new BigDecimal("18.00");
 
@@ -248,6 +254,10 @@ public class VehicleEntity {
     public void setChassisNumber(String chassisNumber) { this.chassisNumber = chassisNumber; }
     public String getColor() { return color; }
     public void setColor(String color) { this.color = color; }
+    public Integer getEngineCapacityCc() { return engineCapacityCc; }
+    public void setEngineCapacityCc(Integer value) { engineCapacityCc = value; }
+    public Integer getLuggageCapacityLitres() { return luggageCapacityLitres; }
+    public void setLuggageCapacityLitres(Integer value) { luggageCapacityLitres = value; }
     public BigDecimal getMileageKmpl() { return mileageKmpl; }
     public void setMileageKmpl(BigDecimal mileageKmpl) { this.mileageKmpl = mileageKmpl; }
     public Integer getOdometerKm() { return odometerKm; }

@@ -1,3 +1,4 @@
+import { isSafetyFeature } from '../config/vehicleSafety';
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
 import { useAppStore } from '../store/appStore';
@@ -309,7 +310,7 @@ export const ownerService = {
   async updateOwnerVehicle(
     ownerId: string,
     vehicleId: string,
-    patch: Omit<Partial<Vehicle>, 'pricing'> & { pricing?: Partial<Vehicle['pricing']> }
+    patch: Omit<Partial<Vehicle>, 'pricing'> & { pricing?: Partial<Vehicle['pricing']>; safetyFeatures?: string[] }
   ): Promise<Vehicle> {
     if (!ENV.USE_MOCK_API) {
       const { data } = await apiClient.put<Vehicle>(`/owners/${ownerId}/vehicles/${vehicleId}`, patch);
@@ -358,11 +359,16 @@ export const ownerService = {
         ))) throw new Error('Vehicle is blocked for maintenance');
       }
     }
+    const { safetyFeatures, ...fields } = patch;
     const merged: Vehicle = {
       ...existing,
-      ...patch,
+      ...fields,
       pricing: patch.pricing ? { ...existing.pricing, ...patch.pricing } : existing.pricing,
     };
+    if (safetyFeatures) {
+      merged.features = [...existing.features.filter(f => !isSafetyFeature(f)), ...safetyFeatures];
+    }
+    if (merged.fuelType === 'ELECTRIC') merged.engineCapacityCc = null;
     merged.approvalStatus = existing.approvalStatus;
     merged.approvalSubmittedAt = existing.approvalSubmittedAt;
     merged.approvalReviewedAt = existing.approvalReviewedAt;

@@ -108,6 +108,8 @@ export interface Vehicle {
   registrationAuthority?: string;
   chassisNumber: string;
   color: string;
+  engineCapacityCc?: number | null;
+  luggageCapacityLitres?: number | null;
   mileageKmpl: number;
   odometerKm: number;
   fuelLevelPercent: number;
