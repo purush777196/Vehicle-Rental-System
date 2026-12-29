@@ -496,6 +496,29 @@ export const MaintenanceOverviewPage: React.FC = () => {
           </ResponsiveContainer>
         </div>
       </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Technician Workload</h2>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View Assignments
+          </Link>
+        </div>
+        {technicianAssignments.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">No active technician workload to display.</p>
+        ) : (
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={technicianAssignments}>
+                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Bar dataKey="count" fill="#2563EB" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </Card>
     </div>
   );
 };
