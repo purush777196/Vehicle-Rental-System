@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, Save, ShieldAlert, ShieldCheck, Upload } from 'lucide-react';
+import { AlertCircle, Save, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Card } from '../../components/ui/Card';
@@ -13,9 +13,6 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { ownerService } from '../../services/ownerService';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { useAppStore } from '../../store/appStore';
-
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
-const ALLOWED_EXT = /\.(pdf|jpe?g|png)$/i;
 
 export function getInsuranceStatus(expiryDate: string): 'Active' | 'Expiring' | 'Expired' {
   const now = new Date();
@@ -47,11 +44,9 @@ export const OwnerVehicleInsurancePage: React.FC = () => {
   const owners = useMockRepository((s) => s.owners);
   const vehicles = useMockRepository((s) => s.vehicles);
   const userEmail = useAppStore((s) => s.currentUser?.email);
-  const owner = owners.find((o) => o.email === userEmail) ?? owners[0];
+  const owner = owners.find((o) => o.email === userEmail);
   const vehicle = vehicles.find((v) => v.id === vehicleId);
 
-  const [documentName, setDocumentName] = useState(vehicle?.insuranceDocumentName || '');
-  const [docError, setDocError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const {
@@ -73,7 +68,6 @@ export const OwnerVehicleInsurancePage: React.FC = () => {
         insuranceStartDate: vehicle.insuranceStartDate || `${vehicle.year}-01-01`,
         insuranceExpiry: vehicle.insuranceExpiry || '',
       });
-      setDocumentName(vehicle.insuranceDocumentName || '');
     }
   }, [vehicle, reset]);
 
@@ -113,21 +107,6 @@ export const OwnerVehicleInsurancePage: React.FC = () => {
     );
   }
 
-  const handleFileChange = (file: File | undefined) => {
-    if (!file) return;
-    if (!ALLOWED_EXT.test(file.name)) {
-      setDocError('Only PDF, JPG, and PNG files are allowed.');
-      return;
-    }
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      setDocError('Insurance document must be 5 MB or smaller.');
-      return;
-    }
-    setDocError(null);
-    setDocumentName(file.name);
-    toast.info(`Selected ${file.name}`);
-  };
-
   const onSubmit = async (values: InsuranceFormValues) => {
     setSubmitError(null);
     try {
@@ -136,7 +115,6 @@ export const OwnerVehicleInsurancePage: React.FC = () => {
         insurancePolicyNumber: values.insurancePolicyNumber,
         insuranceStartDate: values.insuranceStartDate,
         insuranceExpiry: values.insuranceExpiry,
-        insuranceDocumentName: documentName || undefined,
       });
       toast.success('Insurance details updated');
     } catch (err) {
@@ -195,33 +173,9 @@ export const OwnerVehicleInsurancePage: React.FC = () => {
             />
           </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Insurance Document (PDF, JPG, PNG • max 5 MB)
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 text-xs font-medium cursor-pointer">
-                <Upload className="h-3.5 w-3.5" />
-                Upload Document
-                <input
-                  type="file"
-                  accept=".pdf,.jpg,.jpeg,.png"
-                  className="hidden"
-                  data-testid="insurance-doc-input"
-                  onChange={(e) => {
-                    handleFileChange(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-              {documentName && (
-                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                  {documentName}
-                </span>
-              )}
-            </div>
-            {docError && <p className="text-xs text-red-600">{docError}</p>}
-          </div>
+          <Button type="button" variant="outline" onClick={() => navigate(`/owner/vehicles/${vehicle.id}/documents`)}>
+            Manage insurance document
+          </Button>
 
           <div className="flex justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
             <Button type="button" variant="outline" onClick={() => navigate('/owner/vehicles')}>

@@ -21,6 +21,10 @@ final class OwnerDocumentValidator {
         if (!TYPES.getOrDefault(category, Set.of()).contains(type)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid document type for category");
         }
+        return validateFile(file);
+    }
+
+    static byte[] validateFile(MultipartFile file) throws IOException {
         if (file.isEmpty() || file.getSize() > 5 * 1024 * 1024) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Upload a non-empty file up to 5 MB");
         }

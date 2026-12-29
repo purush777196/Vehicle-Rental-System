@@ -105,6 +105,9 @@ public class VehicleEntity {
     @Column(name = "total_trips", nullable = false)
     private Integer totalTrips = 0;
 
+    @Column(name = "documents_json", nullable = false, columnDefinition = "TEXT")
+    private String documentsJson = "[]";
+
     @Column(name = "images_json", nullable = false, columnDefinition = "TEXT")
     private String imagesJson = "[]";
 
@@ -271,6 +274,8 @@ public class VehicleEntity {
     public void setReviewCount(Integer reviewCount) { this.reviewCount = reviewCount; }
     public Integer getTotalTrips() { return totalTrips; }
     public void setTotalTrips(Integer totalTrips) { this.totalTrips = totalTrips; }
+    public String getDocumentsJson() { return documentsJson; }
+    public void setDocumentsJson(String value) { documentsJson = value; }
     public String getImagesJson() { return imagesJson; }
     public void setImagesJson(String imagesJson) { this.imagesJson = imagesJson; }
     public String getFeaturesJson() { return featuresJson; }

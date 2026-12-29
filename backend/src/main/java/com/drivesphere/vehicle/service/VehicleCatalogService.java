@@ -268,6 +268,20 @@ public class VehicleCatalogService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle not found"));
         enforceVehicleMutationAccess(v, principal);
 
+        if (patch.containsKey("registrationExpiry") || patch.containsKey("insuranceExpiry")) {
+            List<Map<String, Object>> documents = jsonHelper.readValue(v.getDocumentsJson(),
+                    new com.fasterxml.jackson.core.type.TypeReference<>() {}, List.of());
+            for (var doc : documents) {
+                String field = switch (String.valueOf(doc.get("documentType"))) {
+                    case "RC" -> "registrationExpiry";
+                    case "INSURANCE" -> "insuranceExpiry";
+                    default -> null;
+                };
+                if (field != null && patch.containsKey(field) && !Objects.equals(doc.get("expiryDate"), patch.get(field))) {
+                    throw new ApiException(HttpStatus.CONFLICT, "Replace the vehicle document to change its expiry date");
+                }
+            }
+        }
         List<Object> previousIdentity = identityFields(v);
         if (patch.containsKey("name")) v.setName(requiredText(patch, "name", 1, 140));
         if (patch.containsKey("brand")) v.setBrand(requiredText(patch, "brand", 2, 80));
