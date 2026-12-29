@@ -24,7 +24,7 @@ public interface BookingRepository extends JpaRepository<BookingEntity, String> 
             or (b.status in ('CONFIRMED', 'READY_FOR_PICKUP') and b.returnDate > :now)
         )
     """)
-    boolean blocksArchival(@Param("vehicleId") String vehicleId, @Param("now") Instant now);
+    boolean hasActiveOrUpcomingRental(@Param("vehicleId") String vehicleId, @Param("now") Instant now);
 
     @Query("""
         SELECT b FROM BookingEntity b

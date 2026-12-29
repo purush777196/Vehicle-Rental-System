@@ -80,7 +80,7 @@ public class MaintenanceController {
         m.setPartsUsedJson(jsonHelper.toJson(body.getOrDefault("partsUsed", List.of())));
 
         if (Set.of("IN_PROGRESS", "OVERDUE", "EMERGENCY").contains(m.getStatus())) {
-            v.setStatus("MAINTENANCE");
+            if (!"INACTIVE".equals(v.getStatus())) v.setStatus("MAINTENANCE");
             vehicleRepo.save(v);
         }
         return mapper.toMaintenanceDto(maintRepo.save(m));
@@ -106,14 +106,14 @@ public class MaintenanceController {
                 m.setCompletedDate(LocalDate.now().toString());
             }
             vehicleRepo.findById(m.getVehicleId()).ifPresent(v -> {
-                v.setStatus("AVAILABLE");
+                if ("MAINTENANCE".equals(v.getStatus())) v.setStatus("AVAILABLE");
                 v.setLastServiceDate(m.getCompletedDate());
                 v.setHealthScore(Math.min(100, Math.max(v.getHealthScore(), 94)));
                 vehicleRepo.save(v);
             });
         } else if (Set.of("IN_PROGRESS", "OVERDUE", "EMERGENCY").contains(m.getStatus())) {
             vehicleRepo.findById(m.getVehicleId()).ifPresent(v -> {
-                v.setStatus("MAINTENANCE");
+                if (!"INACTIVE".equals(v.getStatus())) v.setStatus("MAINTENANCE");
                 vehicleRepo.save(v);
             });
         }

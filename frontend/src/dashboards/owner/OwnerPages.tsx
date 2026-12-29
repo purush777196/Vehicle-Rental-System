@@ -24,6 +24,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { StatCard } from '../../components/ui/StatCard';
 import { Card } from '../../components/ui/Card';
 import { ChartCard } from '../../components/charts/ChartCard';
+import { Switch } from '../../components/ui/Switch';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
@@ -67,7 +68,7 @@ export const OwnerOverviewPage: React.FC = () => {
   const upcomingBookings = myBookings.filter(
     (b) => (b.status === 'PENDING' || b.status === 'CONFIRMED') && b.pickupDate >= today
   );
-  const activeVehicles = myVehicles.filter((v) => v.approvalStatus === 'APPROVED').length;
+  const activeVehicles = myVehicles.filter(isActiveListing).length;
   const pendingVehicles = myVehicles.filter((v) => v.approvalStatus === 'PENDING').length;
 
   if (!owner) {
@@ -190,6 +191,58 @@ export const OwnerOverviewPage: React.FC = () => {
   );
 };
 
+function isActiveListing(vehicle: Vehicle) {
+  return !vehicle.archived && vehicle.approvalStatus === 'APPROVED' &&
+    vehicle.status !== 'INACTIVE' && vehicle.status !== 'PENDING_APPROVAL';
+}
+
+function VehicleActivation({ vehicle }: { vehicle: Vehicle }) {
+  const [target, setTarget] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const active = isActiveListing(vehicle);
+  const canToggle = !vehicle.archived && vehicle.approvalStatus === 'APPROVED' &&
+    (vehicle.status === 'AVAILABLE' || vehicle.status === 'INACTIVE');
+  const action = target ? 'Activate' : 'Deactivate';
+
+  const confirm = async () => {
+    if (target === null || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await ownerService.updateOwnerVehicle(vehicle.ownerId, vehicle.id, { status: target ? 'AVAILABLE' : 'INACTIVE' });
+      toast.success(target ? 'Vehicle activated' : 'Vehicle deactivated');
+      setTarget(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update vehicle status');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-start gap-1.5">
+      <div className="flex items-center gap-2">
+        <Switch checked={active} disabled={!canToggle || saving} ariaLabel={`Active listing for ${vehicle.registrationNumber}`}
+          onChange={next => { setError(''); setTarget(next); }} />
+        <StatusBadge status={active ? 'ACTIVE' : 'INACTIVE'} />
+      </div>
+      {(vehicle.archived || vehicle.status !== 'INACTIVE') &&
+        <StatusBadge status={vehicle.archived ? 'ARCHIVED' : vehicle.status} />}
+      <Modal open={target !== null} title={`${action} Vehicle`} onClose={() => !saving && setTarget(null)}>
+        <p className="text-sm">{action} {vehicle.name} ({vehicle.registrationNumber})?
+          {target ? ' Customers will be able to find and book this vehicle again.'
+            : ' Customers will no longer see this vehicle or be able to book it.'}</p>
+        {error && <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" disabled={saving} onClick={() => setTarget(null)}>Cancel</Button>
+          <Button disabled={saving} onClick={confirm}>{saving ? 'Saving…' : `Confirm ${action}`}</Button>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
 export const OwnerVehiclesPage: React.FC = () => {
   const navigate = useNavigate();
   const { vehicles, owners } = useMockRepository();
@@ -226,7 +279,7 @@ export const OwnerVehiclesPage: React.FC = () => {
         </button>
       ),
     },
-    { key: 'status', header: 'Status', render: (v) => <StatusBadge status={v.archived ? 'ARCHIVED' : v.status} /> },
+    { key: 'status', header: 'Status', render: (v) => <VehicleActivation vehicle={v} /> },
     {
       key: 'actions',
       header: 'Actions',

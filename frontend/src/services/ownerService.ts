@@ -332,13 +332,31 @@ export const ownerService = {
       v.id !== vehicleId && key(v.registrationNumber) === key(patch.registrationNumber!))) {
       throw new Error('Vehicle with this registration number already exists');
     }
-    if (patch.archived && !existing.archived && repo.bookings.some(b =>
+    const deactivating = patch.status === 'INACTIVE' && existing.status !== 'INACTIVE';
+    if (((patch.archived && !existing.archived) || deactivating) && repo.bookings.some(b =>
       b.vehicleId === vehicleId && (
         b.status === 'ACTIVE' || b.status === 'RETURN_PENDING' ||
         ((b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP') && Date.parse(b.returnDate) > Date.now())
       )
     )) {
-      throw new Error('Cannot archive a vehicle with an active rental or upcoming confirmed booking');
+      throw new Error(`Cannot ${deactivating ? 'deactivate' : 'archive'} a vehicle with an active rental or upcoming confirmed booking`);
+    }
+    if (patch.status && patch.status !== existing.status) {
+      if (existing.approvalStatus !== 'APPROVED' || existing.archived ||
+          !['AVAILABLE', 'INACTIVE'].includes(existing.status) || !['AVAILABLE', 'INACTIVE'].includes(patch.status)) {
+        throw new Error('Only eligible, approved vehicles can be toggled');
+      }
+      if (patch.status === 'AVAILABLE') {
+        const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
+        if (!existing.insuranceExpiry || !existing.registrationExpiry ||
+            existing.insuranceExpiry < today || existing.registrationExpiry < today) {
+          throw new Error('Renew registration and insurance before activation');
+        }
+        if (repo.maintenance.some(m => m.vehicleId === vehicleId && (
+          ['IN_PROGRESS', 'EMERGENCY', 'OVERDUE'].includes(m.status) ||
+          (m.status === 'SCHEDULED' && m.scheduledDate.startsWith(today))
+        ))) throw new Error('Vehicle is blocked for maintenance');
+      }
     }
     const merged: Vehicle = {
       ...existing,

@@ -5,16 +5,18 @@ export interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
+  ariaLabel?: string;
   description?: string;
   disabled?: boolean;
 }
 
-export const Switch: React.FC<SwitchProps> = ({ checked, onChange, label, description, disabled }) => {
+export const Switch: React.FC<SwitchProps> = ({ checked, onChange, label, ariaLabel, description, disabled }) => {
   return (
     <label className={cn('inline-flex items-center gap-3 cursor-pointer', disabled && 'opacity-50 cursor-not-allowed')}>
       <button
         type="button"
         role="switch"
+        aria-label={ariaLabel}
         aria-checked={checked}
         disabled={disabled}
         onClick={() => !disabled && onChange(!checked)}
