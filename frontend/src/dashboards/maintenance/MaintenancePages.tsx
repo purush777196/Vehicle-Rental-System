@@ -47,6 +47,9 @@ export const MaintenanceOverviewPage: React.FC = () => {
     .filter((m) => (m.status === 'EMERGENCY' || m.type === 'BREAKDOWN_REPAIR') && m.status !== 'COMPLETED')
     .sort((a, b) => new Date(b.scheduledDate).getTime() - new Date(a.scheduledDate).getTime());
   const lowStockParts = spareParts.filter((p) => p.stockQty <= p.reorderLevel);
+  const topCostRecords = [...maintenance]
+    .sort((a, b) => (b.actualCost || b.estimatedCost) - (a.actualCost || a.estimatedCost))
+    .slice(0, 3);
   const totalCost = maintenance.reduce((s, m) => s + (m.actualCost || m.estimatedCost), 0);
 
   return (
@@ -222,6 +225,35 @@ export const MaintenanceOverviewPage: React.FC = () => {
                 <span className="font-semibold text-[#DC2626]">
                   {part.stockQty} in stock
                 </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold">Maintenance Cost Overview</h2>
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Total: {formatINR(totalCost)}
+            </span>
+          </div>
+          <Link to="/maintenance/jobs" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            View Cost Details
+          </Link>
+        </div>
+        {topCostRecords.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">No maintenance cost records available.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {topCostRecords.map((m) => (
+              <div key={m.id} className="py-2.5 flex justify-between items-center">
+                <div>
+                  <p className="font-bold">{m.vehicleName}</p>
+                  <p className="text-slate-500">{m.type.replace(/_/g, ' ')}</p>
+                </div>
+                <span className="font-semibold">{formatINR(m.actualCost || m.estimatedCost)}</span>
               </div>
             ))}
           </div>
