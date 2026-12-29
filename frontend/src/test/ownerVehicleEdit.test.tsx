@@ -67,6 +67,12 @@ describe('OwnerVehicleEditPage', () => {
       </MemoryRouter>
     );
 
+    await user.type(await screen.findByLabelText(/engine capacity/i), '1493');
+    await user.type(screen.getByLabelText(/luggage capacity/i), '433');
+    const mileage = screen.getByLabelText(/mileage/i);
+    await user.clear(mileage);
+    await user.type(mileage, '19.25');
+    await user.click(screen.getByRole('checkbox', { name: 'Parking Sensors' }));
     const locationInput = await screen.findByLabelText(/^location$/i);
     await user.clear(locationInput);
     await user.type(locationInput, 'Pune');
@@ -88,6 +94,11 @@ describe('OwnerVehicleEditPage', () => {
     const updated = useMockRepository.getState().vehicles.find((v) => v.id === ownVehicle.id)!;
     expect(updated.approvalStatus).toBe(ownVehicle.approvalStatus);
     expect(updated.name).toBe(ownVehicle.name);
+    expect(updated.engineCapacityCc).toBe(1493);
+    expect(updated.luggageCapacityLitres).toBe(433);
+    expect(updated.mileageKmpl).toBe(19.25);
+    expect(updated.features).toContain('Parking Sensors');
+    expect(updated.features).toEqual(expect.arrayContaining(ownVehicle.features));
     expect(updated.city).toBe('Pune');
     expect(updated.pricing.dailyRate).toBe(3200);
     expect(updated.ownerId).toBe(ownVehicle.ownerId);

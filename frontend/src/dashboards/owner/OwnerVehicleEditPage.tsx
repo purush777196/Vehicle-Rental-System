@@ -1,3 +1,4 @@
+import { SAFETY_FEATURES, isSafetyFeature } from '../../config/vehicleSafety';
 import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -37,6 +38,10 @@ const editVehicleSchema = z.object({
   registrationAuthority: z.string().trim().max(80),
   fuelType: z.enum(['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']),
   transmission: z.enum(['MANUAL', 'AUTOMATIC', 'CVT']),
+  engineCapacityCc: z.number().int().min(1).max(20000).nullable(),
+  luggageCapacityLitres: z.number().int().min(0).max(30000).nullable(),
+  mileageKmpl: z.coerce.number().positive().max(10000).multipleOf(0.01),
+  safetyFeatures: z.array(z.string()),
   seatingCapacity: z.coerce.number().int().min(1, 'At least 1 seat').max(20, 'Max 20 seats'),
   location: z.string().trim().min(2, 'Location is required').max(80),
   dailyRate: z.coerce.number().positive('Rental price must be greater than 0').max(416666666.66).multipleOf(0.01),
@@ -64,12 +69,16 @@ export const OwnerVehicleEditPage: React.FC = () => {
   const {
     register,
     handleSubmit,
+    watch,
     reset,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<EditVehicleFormValues>({
     resolver: zodResolver(editVehicleSchema),
     mode: 'onBlur',
   });
+
+  const electric = watch('fuelType') === 'ELECTRIC';
+  const optionalNumber = (value: string) => value === '' || value == null ? null : Number(value);
 
   useEffect(() => {
     if (vehicle) {
@@ -86,6 +95,10 @@ export const OwnerVehicleEditPage: React.FC = () => {
         fuelType: vehicle.fuelType,
         transmission: vehicle.transmission,
         seatingCapacity: vehicle.seatingCapacity,
+        engineCapacityCc: vehicle.engineCapacityCc ?? null,
+        luggageCapacityLitres: vehicle.luggageCapacityLitres ?? null,
+        mileageKmpl: vehicle.mileageKmpl,
+        safetyFeatures: vehicle.features.filter(isSafetyFeature),
         location: vehicle.city,
         dailyRate: vehicle.pricing.dailyRate,
         description: vehicle.description || '',
@@ -139,6 +152,7 @@ export const OwnerVehicleEditPage: React.FC = () => {
       );
       const saved = await ownerService.updateOwnerVehicle(owner.id, vehicle.id, {
         ...changes,
+        ...(electric && dirtyFields.engineCapacityCc ? { engineCapacityCc: null } : {}),
         ...(dirtyFields.brand || dirtyFields.model ? { name: `${values.brand} ${values.model}` } : {}),
         ...(dirtyFields.location ? { city: location, locationName: location } : {}),
         ...(dirtyFields.dailyRate ? { pricing: { dailyRate } } : {}),
@@ -157,7 +171,7 @@ export const OwnerVehicleEditPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title={`Edit ${vehicle.name}`}
-        subtitle="Changes to vehicle specifications or registration details require another review. Existing bookings keep their original prices."
+        subtitle="Changes to registration, fuel, transmission or seating require another review. Existing bookings keep their original prices."
       />
 
       {submitError && (
@@ -231,9 +245,27 @@ export const OwnerVehicleEditPage: React.FC = () => {
             </div>
 
             <Input label="Seating Capacity" type="number" error={errors.seatingCapacity?.message} {...register('seatingCapacity')} />
+            {!electric && <Input label="Engine capacity (cc)" type="number" min={1} max={20000}
+              error={errors.engineCapacityCc?.message} {...register('engineCapacityCc', { setValueAs: optionalNumber })} />}
+            <Input label={electric ? 'Range (km)' : 'Mileage (km/l)'} type="number" step="0.01" min="0.01"
+              error={errors.mileageKmpl?.message} {...register('mileageKmpl')} />
+            <Input label="Luggage capacity (litres)" type="number" min={0} max={30000}
+              error={errors.luggageCapacityLitres?.message} {...register('luggageCapacityLitres', { setValueAs: optionalNumber })} />
             <Input label="Location" error={errors.location?.message} {...register('location')} />
             <Input label="Rental Price (INR / day)" step="0.01" type="number" error={errors.dailyRate?.message} {...register('dailyRate')} />
           </div>
+
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-bold">Safety features</legend>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {SAFETY_FEATURES.map(feature => (
+                <label key={feature} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="h-4 w-4 accent-blue-600" value={feature} {...register('safetyFeatures')} />
+                  {feature}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
           <div className="space-y-1.5">
             <label htmlFor="edit-description" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">

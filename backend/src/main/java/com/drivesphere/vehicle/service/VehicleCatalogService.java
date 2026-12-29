@@ -234,6 +234,7 @@ public class VehicleCatalogService {
         v.setName(name);
         v.setBrand(brand);
         v.setModel(model);
+        v.setFeaturesJson(jsonHelper.toJson(payload.getOrDefault("features", List.of("AC", "ABS", "Airbags"))));
         applySpecifications(v, payload, false);
         v.setRegistrationNumber(reg);
         v.setRegistrationExpiry(String.valueOf(payload.getOrDefault("registrationExpiry", "2035-12-31")));
@@ -250,7 +251,6 @@ public class VehicleCatalogService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Upload vehicle photos through the gallery");
         }
         v.setImagesJson(jsonHelper.toJson(initial));
-        v.setFeaturesJson(jsonHelper.toJson(payload.getOrDefault("features", List.of("AC", "ABS", "Airbags"))));
         v.setBlockedDatesJson(jsonHelper.toJson(payload.getOrDefault("blockedDates", List.of())));
         applyValidatedPricing(v, pricing);
         v.setInsuranceProvider(String.valueOf(payload.getOrDefault("insuranceProvider", "HDFC ERGO General")));
@@ -399,11 +399,49 @@ public class VehicleCatalogService {
                 v.getRegistrationExpiry(), v.getRegistrationState(), v.getRegistrationAuthority());
     }
 
-    private static void applySpecifications(VehicleEntity v, Map<String, Object> payload, boolean partial) {
+    private static final Set<String> SAFETY_FEATURES = Set.of("ABS", "Airbags", "ADAS", "Traction Control",
+            "Stability Control", "ISOFIX", "Parking Sensors", "Rear Camera", "360 Camera",
+            "Blind Spot Monitoring", "Switchable ABS", "Cornering ABS", "ABS + 6 Airbags", "LaneWatch");
+
+    private void applySpecifications(VehicleEntity v, Map<String, Object> payload, boolean partial) {
         if (!partial || payload.containsKey("year")) v.setYear(integerField(payload, "year", 1995, LocalDate.now(IST).getYear() + 1));
         if (!partial || payload.containsKey("category")) v.setCategory(choice(payload, "category", Set.of("CAR", "BIKE", "SCOOTER", "SUV", "LUXURY", "EV", "ELECTRIC", "VAN", "PICKUP", "COMMERCIAL")));
         if (!partial || payload.containsKey("fuelType")) v.setFuelType(choice(payload, "fuelType", Set.of("PETROL", "DIESEL", "ELECTRIC", "HYBRID", "CNG")));
         if (!partial || payload.containsKey("transmission")) v.setTransmission(choice(payload, "transmission", Set.of("MANUAL", "AUTOMATIC", "CVT")));
+        if ("ELECTRIC".equals(v.getFuelType())) {
+            if (payload.get("engineCapacityCc") != null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Electric vehicles do not have an engine displacement");
+            }
+            v.setEngineCapacityCc(null);
+        } else if (payload.containsKey("engineCapacityCc")) {
+            v.setEngineCapacityCc(payload.get("engineCapacityCc") == null ? null : integerField(payload, "engineCapacityCc", 1, 20000));
+        }
+        if (payload.containsKey("luggageCapacityLitres")) {
+            v.setLuggageCapacityLitres(payload.get("luggageCapacityLitres") == null ? null : integerField(payload, "luggageCapacityLitres", 0, 30000));
+        }
+        if (payload.containsKey("mileageKmpl")) {
+            if (!(payload.get("mileageKmpl") instanceof Number number)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Mileage must be numeric");
+            }
+            BigDecimal mileage = new BigDecimal(number.toString());
+            if (mileage.signum() <= 0 || mileage.stripTrailingZeros().scale() > 2 || mileage.compareTo(BigDecimal.valueOf(10000)) > 0) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Mileage must be positive, at most 10000 and have up to two decimal places");
+            }
+            v.setMileageKmpl(mileage);
+        }
+        if (payload.containsKey("safetyFeatures")) {
+            if (!(payload.get("safetyFeatures") instanceof List<?> selected) || selected.size() > SAFETY_FEATURES.size()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid safety features");
+            }
+            Set<String> features = new LinkedHashSet<>(jsonHelper.readStringList(v.getFeaturesJson()));
+            features.removeAll(SAFETY_FEATURES);
+            for (Object item : selected) {
+                if (!(item instanceof String feature) || !SAFETY_FEATURES.contains(feature) || !features.add(feature)) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Unknown or duplicate safety feature");
+                }
+            }
+            v.setFeaturesJson(jsonHelper.toJson(features));
+        }
         if (!partial || payload.containsKey("seatingCapacity")) v.setSeatingCapacity(integerField(payload, "seatingCapacity", 1, 20));
     }
 

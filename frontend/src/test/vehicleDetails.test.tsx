@@ -59,6 +59,9 @@ describe('Vehicle Details & Image Gallery', () => {
   it('renders vehicle specs, pricing tiers, owner summary, policies, reviews, similar vehicles, and Book Now navigation', async () => {
     const user = userEvent.setup();
     const targetVehicle = SEED_VEHICLES.find((v) => v.status === 'AVAILABLE' && v.approvalStatus === 'APPROVED')!;
+    useMockRepository.getState().updateVehicle(targetVehicle.id, {
+      engineCapacityCc: 1493, luggageCapacityLitres: 433, mileageKmpl: 19.25, features: ['ABS', 'Parking Sensors'],
+    });
 
     render(
       <MemoryRouter initialEntries={[`/vehicles/${targetVehicle.id}`]}>
@@ -71,6 +74,10 @@ describe('Vehicle Details & Image Gallery', () => {
 
     const h1 = await screen.findByRole('heading', { level: 1 });
     expect(h1).toHaveTextContent(targetVehicle.name);
+    expect(screen.getByText('1493 cc')).toBeInTheDocument();
+    expect(screen.getByText('433 L')).toBeInTheDocument();
+    expect(screen.getByText('19.25 km/l')).toBeInTheDocument();
+    expect(screen.getByText('ABS · Parking Sensors')).toBeInTheDocument();
     expect(screen.getAllByText(targetVehicle.brand).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(targetVehicle.model).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(targetVehicle.description)).toBeInTheDocument();

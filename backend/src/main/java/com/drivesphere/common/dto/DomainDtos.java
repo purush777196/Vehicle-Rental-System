@@ -55,6 +55,8 @@ public final class DomainDtos {
             String registrationAuthority,
             String chassisNumber,
             String color,
+            Integer engineCapacityCc,
+            Integer luggageCapacityLitres,
             BigDecimal mileageKmpl,
             Integer odometerKm,
             Integer fuelLevelPercent,

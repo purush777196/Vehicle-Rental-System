@@ -51,6 +51,35 @@ class DriveSphereWorkflowIntegrationTest {
 
     @Test
     @org.springframework.test.annotation.DirtiesContext
+    void vehicleSpecifications() throws Exception {
+        String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String path = "/api/owners/me/vehicles/veh-001";
+        var details = Map.of("engineCapacityCc", 1493, "luggageCapacityLitres", 433, "mileageKmpl", 19.25,
+                "safetyFeatures", java.util.List.of("ABS", "Parking Sensors"));
+        mockMvc.perform(put(path.replace("veh-001", "veh-003")).header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(details)))
+                .andExpect(status().isForbidden());
+        for (var invalid : java.util.List.of(Map.of("engineCapacityCc", -1), Map.of("luggageCapacityLitres", -2),
+                Map.of("mileageKmpl", 0), Map.of("safetyFeatures", java.util.List.of("Unknown")),
+                Map.of("engineCapacityCc", 1400, "fuelType", "ELECTRIC"))) {
+            mockMvc.perform(put(path).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsBytes(invalid))).andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(put(path).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(details))).andExpect(status().isOk());
+        var result = mockMvc.perform(get("/api/vehicles/veh-001")).andExpect(status().isOk()).andReturn();
+        JsonNode vehicle = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertEquals(1493, vehicle.path("engineCapacityCc").asInt());
+        assertEquals(433, vehicle.path("luggageCapacityLitres").asInt());
+        assertEquals(19.25, vehicle.path("mileageKmpl").asDouble());
+        String features = vehicle.path("features").toString();
+        assertTrue(features.contains("Parking Sensors"));
+        assertTrue(features.contains("Apple CarPlay"));
+        assertFalse(features.contains("Airbags"));
+    }
+
+    @Test
+    @org.springframework.test.annotation.DirtiesContext
     void vehicleActivation() throws Exception {
         String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
         String customer = "Bearer " + login("aarav.sharma@example.in", "DriveSphere@123");
