@@ -161,6 +161,8 @@ export interface MockRepositoryState {
   toggleCompare: (vehicleId: string) => void;
   clearCompare: () => void;
   recordRecentlyViewed: (vehicleId: string) => void;
+  setRecentlyViewedIds: (vehicleIds: string[]) => void;
+  clearRecentlyViewed: () => void;
 
   // Vehicle & Fleet actions
   addVehicle: (vehicle: Vehicle) => void;
@@ -368,8 +370,13 @@ export const useMockRepository = create<MockRepositoryState>()(
 
       recordRecentlyViewed: (vehicleId) =>
         set((state) => ({
-          recentlyViewedIds: [vehicleId, ...state.recentlyViewedIds.filter((id) => id !== vehicleId)].slice(0, 8),
+          recentlyViewedIds: [vehicleId, ...state.recentlyViewedIds.filter((id) => id !== vehicleId)].slice(0, 10),
         })),
+
+      setRecentlyViewedIds: (vehicleIds) =>
+        set({ recentlyViewedIds: Array.from(new Set(vehicleIds)).slice(0, 10) }),
+
+      clearRecentlyViewed: () => set({ recentlyViewedIds: [] }),
 
       addVehicle: (vehicle) =>
         set((state) => ({

@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ENV } from '../../config/env';
-import { favoriteService } from '../../services/favoriteService';
 import { getEffectiveVerificationStatus, userService } from '../../services/userService';
 import { isApprovedActiveVehicle } from '../../services/vehicleService';
 import type { CustomerProfile } from '../../types/domain';
@@ -32,7 +31,7 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { PageHeader } from '../../components/common/PageHeader';
-import { VehicleCard } from '../../components/common/VehicleCard';
+import { CustomerRecommendationsSection } from './CustomerRecommendationsSection';
 import { ProgressBar } from '../../components/ui/Skeleton';
 import { computeCustomerRentalAnalytics } from '../../utils/customerAnalytics';
 import { computePointsSummary, getTierProgress } from '../../utils/loyaltyRules';
@@ -48,8 +47,6 @@ export const CustomerOverviewPage: React.FC = () => {
     payments,
     vehicles,
     favoriteVehicleIds,
-    toggleCompare,
-    compareVehicleIds,
   } = useMockRepository();
 
   const todayKey = new Date().toISOString().slice(0, 10);
@@ -94,7 +91,6 @@ export const CustomerOverviewPage: React.FC = () => {
     .reduce((sum, b) => sum + b.totalAmount, 0);
 
   const nextTrip = upcoming[0];
-  const recommended = vehicles.filter((v) => v.status === 'AVAILABLE' && v.isRecommended).slice(0, 3);
   const loyaltySummary = computePointsSummary(loyaltyTransactions, myCustomerId);
   const loyaltyProgress = getTierProgress(loyaltySummary.earnedPoints);
   const analyticsPreview = computeCustomerRentalAnalytics({
@@ -392,28 +388,7 @@ export const CustomerOverviewPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">Recommended Vehicles for You</h2>
-          <Link to="/customer/browse" className="text-xs font-semibold text-[#2563EB] hover:underline">
-            Explore all →
-          </Link>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {recommended.map((v) => (
-            <VehicleCard
-              key={v.id}
-              vehicle={v}
-              isFavorite={favoriteVehicleIds.includes(v.id)}
-              isCompared={compareVehicleIds.includes(v.id)}
-              onToggleFavorite={(vid) => {
-                void favoriteService.toggleFavorite(vid, v.name);
-              }}
-              onToggleCompare={toggleCompare}
-            />
-          ))}
-        </div>
-      </div>
+      <CustomerRecommendationsSection />
     </div>
   );
 };

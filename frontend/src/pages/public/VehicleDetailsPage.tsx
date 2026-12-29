@@ -15,7 +15,10 @@ import {
 } from 'lucide-react';
 import { useMockRepository } from '../../mocks/mockRepository';
 import { favoriteService } from '../../services/favoriteService';
-import { isApprovedActiveVehicle, vehicleService } from '../../services/vehicleService';
+import { recommendationService } from '../../services/recommendationService';
+import { vehicleService } from '../../services/vehicleService';
+import { useAppStore } from '../../store/appStore';
+import { getSimilarVehicles } from '../../utils/vehicleRecommendations';
 import type { Vehicle } from '../../types/domain';
 import { ImageGallery } from '../../components/common/ImageGallery';
 import { VehicleAvailabilityCalendar } from '../../components/common/VehicleAvailabilityCalendar';
@@ -32,14 +35,15 @@ import { formatDate, formatINR } from '../../utils/formatters';
 export const VehicleDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const currentUser = useAppStore((s) => s.currentUser);
   const {
     vehicles,
     owners,
+    bookings,
     reviews,
     favoriteVehicleIds,
     compareVehicleIds,
     toggleCompare,
-    recordRecentlyViewed,
   } = useMockRepository();
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
@@ -73,9 +77,9 @@ export const VehicleDetailsPage: React.FC = () => {
 
   useEffect(() => {
     if (vehicle) {
-      recordRecentlyViewed(vehicle.id);
+      void recommendationService.recordVehicleView(vehicle.id);
     }
-  }, [vehicle, recordRecentlyViewed]);
+  }, [vehicle]);
 
   if (loading) {
     return (
@@ -131,9 +135,15 @@ export const VehicleDetailsPage: React.FC = () => {
       if (reviewSort === 'lowest') return a.rating - b.rating;
       return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
     });
-  const similar = vehicles
-    .filter((v) => v.category === vehicle.category && v.id !== vehicle.id && isApprovedActiveVehicle(v))
-    .slice(0, 3);
+  const customerId = currentUser?.id?.startsWith('cust-') ? currentUser.id : 'cust-01';
+  const customerBookings = bookings.filter((b) => b.customerId === customerId);
+  const similar = getSimilarVehicles({
+    targetVehicle: vehicle,
+    vehicles,
+    customerBookings,
+    favoriteVehicleIds,
+    limit: 3,
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-10">
