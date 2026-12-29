@@ -945,6 +945,24 @@ export const MaintenanceJobsPage: React.FC = () => {
           icon={<CheckCircle2 className="h-5 w-5" />}
         />
       </div>
+      <Card className="space-y-3">
+        <h2 className="text-sm font-bold">Workload Distribution by Status</h2>
+        <div className="h-44 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={(['SCHEDULED', 'IN_PROGRESS', 'OVERDUE', 'EMERGENCY', 'COMPLETED'] as const).map((status) => ({
+                status,
+                count: maintenance.filter((m) => m.status === status).length,
+              }))}
+            >
+              <XAxis dataKey="status" tick={{ fontSize: 11 }} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+              <Tooltip />
+              <Bar dataKey="count" fill="#2563EB" radius={[6, 6, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
       {selectedIds.length > 0 && (
         <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-4 py-2 text-xs">
           <span className="font-semibold">{selectedIds.length} selected</span>
