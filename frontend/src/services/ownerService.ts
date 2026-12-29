@@ -309,6 +309,14 @@ export const ownerService = {
       v.id !== vehicleId && key(v.registrationNumber) === key(patch.registrationNumber!))) {
       throw new Error('Vehicle with this registration number already exists');
     }
+    if (patch.archived && !existing.archived && repo.bookings.some(b =>
+      b.vehicleId === vehicleId && (
+        b.status === 'ACTIVE' || b.status === 'RETURN_PENDING' ||
+        ((b.status === 'CONFIRMED' || b.status === 'READY_FOR_PICKUP') && Date.parse(b.returnDate) > Date.now())
+      )
+    )) {
+      throw new Error('Cannot archive a vehicle with an active rental or upcoming confirmed booking');
+    }
     const merged: Vehicle = {
       ...existing,
       ...patch,
@@ -342,15 +350,6 @@ export const ownerService = {
       await syncDashboardFromBackend();
       return data;
     }
-    const repo = useMockRepository.getState();
-    const existing = repo.vehicles.find((v) => v.id === vehicleId);
-    if (!existing) {
-      throw new Error('Vehicle not found');
-    }
-    if (existing.ownerId !== ownerId) {
-      throw new Error('Unauthorized: you can only archive or restore your own vehicles');
-    }
-    repo.archiveVehicle(vehicleId, archived);
-    return { ...existing, archived };
+    return this.updateOwnerVehicle(ownerId, vehicleId, { archived });
   },
 };

@@ -18,6 +18,15 @@ public interface BookingRepository extends JpaRepository<BookingEntity, String> 
     boolean existsByReferenceCode(String referenceCode);
 
     @Query("""
+        select count(b) > 0 from BookingEntity b
+        where b.vehicleId = :vehicleId and (
+            b.status in ('ACTIVE', 'RETURN_PENDING')
+            or (b.status in ('CONFIRMED', 'READY_FOR_PICKUP') and b.returnDate > :now)
+        )
+    """)
+    boolean blocksArchival(@Param("vehicleId") String vehicleId, @Param("now") Instant now);
+
+    @Query("""
         SELECT b FROM BookingEntity b
         WHERE b.vehicleId = :vehicleId
           AND b.status IN :blockingStatuses
