@@ -754,6 +754,7 @@ export const MaintenanceOverviewPage: React.FC = () => {
 export const MaintenanceJobsPage: React.FC = () => {
   const { maintenance, vehicles } = useMockRepository();
   const [modalOpen, setModalOpen] = useState(false);
+  const [selectedRecord, setSelectedRecord] = useState<MaintenanceRecord | null>(null);
   const [vehId, setVehId] = useState(vehicles[0]?.id || '');
   const [type, setType] = useState<MaintenanceRecord['type']>('PREVENTIVE_SERVICE');
   const [priority, setPriority] = useState<MaintenancePriority>('MEDIUM');
@@ -849,6 +850,9 @@ export const MaintenanceJobsPage: React.FC = () => {
               Complete
             </Button>
           )}
+          <Button type="button" size="sm" variant="outline" onClick={() => setSelectedRecord(m)}>
+            View Details
+          </Button>
         </div>
       ),
     },
@@ -866,6 +870,42 @@ export const MaintenanceJobsPage: React.FC = () => {
         }
       />
       <DataTable data={maintenance} columns={columns} keyExtractor={(m) => m.id} searchKeys={(m) => `${m.vehicleName} ${m.technicianName} ${m.type}`} />
+
+      {selectedRecord && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/40"
+        >
+          <div className="w-full max-w-md bg-white dark:bg-[#0F172A] h-full shadow-xl border-l border-slate-200 dark:border-slate-800 p-6 overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-bold">Maintenance Record Details</h3>
+              <Button type="button" size="sm" variant="outline" onClick={() => setSelectedRecord(null)}>
+                Close
+              </Button>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <p><strong>Vehicle:</strong> {selectedRecord.vehicleName} ({selectedRecord.registrationNumber})</p>
+              <p><strong>Type:</strong> {selectedRecord.type.replace(/_/g, ' ')}</p>
+              <p><strong>Status:</strong> <StatusBadge status={selectedRecord.status} /></p>
+              <p><strong>Priority:</strong> {selectedRecord.priority}</p>
+              <p><strong>Scheduled Date:</strong> {selectedRecord.scheduledDate}</p>
+              {selectedRecord.completedDate && (
+                <p><strong>Completed Date:</strong> {selectedRecord.completedDate}</p>
+              )}
+              <p><strong>Technician:</strong> {selectedRecord.technicianName}</p>
+              <p><strong>Workshop:</strong> {selectedRecord.workshopName}</p>
+              <p><strong>Estimated Cost:</strong> {formatINR(selectedRecord.estimatedCost)}</p>
+              {selectedRecord.actualCost !== undefined && (
+                <p><strong>Actual Cost:</strong> {formatINR(selectedRecord.actualCost)}</p>
+              )}
+              {selectedRecord.notes && (
+                <p><strong>Notes:</strong> {selectedRecord.notes}</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Create Maintenance / Breakdown Request">
         <form onSubmit={handleCreate} className="space-y-4">
