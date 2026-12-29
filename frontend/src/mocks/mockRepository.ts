@@ -424,7 +424,7 @@ export const useMockRepository = create<MockRepositoryState>()(
       checkVehicleAvailability: (vehicleId, pickupIso, returnIso, excludeBookingId) => {
         const state = get();
         const vehicle = state.vehicles.find((v) => v.id === vehicleId);
-        if (!vehicle || vehicle.archived || vehicle.status === 'MAINTENANCE' || vehicle.status === 'INACTIVE') {
+        if (!vehicle || vehicle.archived || vehicle.approvalStatus !== 'APPROVED' || vehicle.status === 'MAINTENANCE' || vehicle.status === 'INACTIVE') {
           return { available: false, conflictRef: 'VEHICLE_UNAVAILABLE' };
         }
         const start = new Date(pickupIso).getTime();
@@ -442,8 +442,8 @@ export const useMockRepository = create<MockRepositoryState>()(
       },
 
       createBooking: (booking) => {
-        if (get().vehicles.some(v => v.id === booking.vehicleId && v.archived)) {
-          return { ok: false, error: 'Vehicle is archived.' };
+        if (!get().vehicles.some(v => v.id === booking.vehicleId && !v.archived && v.approvalStatus === 'APPROVED')) {
+          return { ok: false, error: 'Vehicle is archived or awaiting approval.' };
         }
         const duplicate = get().bookings.find(
           (b) =>
@@ -701,8 +701,8 @@ export const useMockRepository = create<MockRepositoryState>()(
         const booking = get().bookings.find((b) => b.id === bookingId);
         if (!booking) return { ok: false, error: 'Booking not found.' };
         if (['CONFIRMED', 'READY_FOR_PICKUP', 'ACTIVE'].includes(nextStatus) &&
-            get().vehicles.some(v => v.id === booking.vehicleId && v.archived)) {
-          return { ok: false, error: 'Vehicle is archived.' };
+            !get().vehicles.some(v => v.id === booking.vehicleId && !v.archived && v.approvalStatus === 'APPROVED')) {
+          return { ok: false, error: 'Vehicle is archived or awaiting approval.' };
         }
         const allowed = VALID_BOOKING_TRANSITIONS[booking.status] ?? [];
         if (!allowed.includes(nextStatus)) {

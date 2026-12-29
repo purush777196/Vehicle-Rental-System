@@ -1,3 +1,4 @@
+import { useAppStore } from '../store/appStore';
 import { ENV } from '../config/env';
 import { useMockRepository } from '../mocks/mockRepository';
 import type {
@@ -95,7 +96,7 @@ export const adminService = {
 
   async approveVehicle(
     id: string,
-    approvalStatus: 'APPROVED' | 'REJECTED',
+    approvalStatus: 'APPROVED' | 'REJECTED' | 'UNDER_REVIEW',
     reason?: string
   ): Promise<Vehicle> {
     if (!ENV.USE_MOCK_API) {
@@ -107,19 +108,18 @@ export const adminService = {
       await syncDashboardFromBackend();
       return data;
     }
+    if (useAppStore.getState().currentUser?.role !== 'SUPER_ADMIN') throw new Error('Administrator access required');
     const repo = useMockRepository.getState();
-    repo.updateVehicle(
-      id,
-      approvalStatus === 'APPROVED'
-        ? { approvalStatus: 'APPROVED', status: 'AVAILABLE' }
-        : {
-            approvalStatus: 'REJECTED',
-            status: 'INACTIVE',
-            approvalRejectionReason: reason || 'Rejected by admin',
-          }
-    );
-    const updated = repo.vehicles.find((v) => v.id === id);
-    if (!updated) throw new Error('Vehicle not found');
+    const vehicle = repo.vehicles.find(v => v.id === id);
+    if (!vehicle) throw new Error('Vehicle not found');
+    if (approvalStatus === 'REJECTED' && !reason?.trim()) throw new Error('Enter a rejection reason');
+    const updated: Vehicle = {
+      ...vehicle, approvalStatus,
+      status: approvalStatus === 'APPROVED' ? 'AVAILABLE' : approvalStatus === 'REJECTED' ? 'INACTIVE' : 'PENDING_APPROVAL',
+      approvalRejectionReason: approvalStatus === 'REJECTED' ? reason : undefined,
+      approvalReviewedAt: approvalStatus === 'UNDER_REVIEW' ? undefined : new Date().toISOString(),
+    };
+    repo.updateVehicle(id, updated);
     return updated;
   },
 

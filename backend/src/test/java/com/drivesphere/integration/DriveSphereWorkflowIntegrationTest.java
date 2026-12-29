@@ -50,6 +50,50 @@ class DriveSphereWorkflowIntegrationTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void vehicleApprovalTracking() throws Exception {
+        String owner = "Bearer " + login("rajesh.kapoor@example.in", "DriveSphere@123");
+        String admin = "Bearer " + login("aditya.menon@drivesphere.in", "DriveSphere@123");
+        String fleet = "Bearer " + login("vikram.nair@drivesphere.in", "DriveSphere@123");
+        String customer = "Bearer " + login("aarav.sharma@example.in", "DriveSphere@123");
+        String vehicle = "/api/owners/me/vehicles/veh-004";
+        String decision = "/api/admin/vehicles/veh-004/approval";
+        String approve = objectMapper.writeValueAsString(Map.of("approvalStatus", "APPROVED"));
+        for (var token : java.util.List.of(owner, fleet)) {
+            mockMvc.perform(patch(decision).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                    .content(approve)).andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/owners/me/vehicles/veh-003/approval-status").header("Authorization", owner))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/owners/me/vehicles/veh-003/resubmit").header("Authorization", owner))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch(decision).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("approvalStatus", "REJECTED", "reason", "Replace RC"))))
+                .andExpect(status().isOk());
+        var rejected = mockMvc.perform(get(vehicle + "/approval-status").header("Authorization", owner))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals("Replace RC", objectMapper.readTree(rejected.getResponse().getContentAsString()).path("approvalRejectionReason").asText());
+        var resubmitted = mockMvc.perform(post(vehicle + "/resubmit").header("Authorization", owner))
+                .andExpect(status().isOk()).andReturn();
+        var pending = objectMapper.readTree(resubmitted.getResponse().getContentAsString());
+        assertEquals("PENDING", pending.path("approvalStatus").asText());
+        assertTrue(pending.hasNonNull("approvalSubmittedAt"));
+        assertFalse(pending.hasNonNull("approvalRejectionReason"));
+        assertFalse(pending.hasNonNull("approvalReviewedAt"));
+        mockMvc.perform(post(vehicle + "/resubmit").header("Authorization", owner)).andExpect(status().isConflict());
+        var review = mockMvc.perform(patch(decision).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("approvalStatus", "UNDER_REVIEW")))).andExpect(status().isOk()).andReturn();
+        assertEquals("UNDER_REVIEW", objectMapper.readTree(review.getResponse().getContentAsString()).path("approvalStatus").asText());
+        mockMvc.perform(post("/api/bookings").header("Authorization", customer).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(Map.of("vehicleId", "veh-004",
+                        "pickupDate", Instant.now().plus(20, ChronoUnit.DAYS).toString(),
+                        "returnDate", Instant.now().plus(21, ChronoUnit.DAYS).toString())))).andExpect(status().isConflict());
+        mockMvc.perform(patch(decision).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(approve)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/vehicles/veh-004").header("Authorization", customer)).andExpect(status().isOk());
+    }
+
+    @Test
     @org.springframework.test.context.jdbc.Sql("/db/migration/V5__owner_document_files.sql")
     @org.springframework.test.annotation.DirtiesContext
     void ownerVehicleDocuments() throws Exception {

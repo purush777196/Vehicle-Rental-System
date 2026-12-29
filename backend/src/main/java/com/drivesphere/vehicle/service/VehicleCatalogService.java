@@ -241,8 +241,8 @@ public class VehicleCatalogService {
         v.setColor(String.valueOf(payload.getOrDefault("color", "White")));
         v.setCity(String.valueOf(payload.getOrDefault("city", "Bengaluru")));
         v.setLocationName(String.valueOf(payload.getOrDefault("locationName", v.getCity() + " Hub")));
-        v.setStatus(identityService.isStaffOrAdmin(principal) ? "AVAILABLE" : "PENDING_APPROVAL");
-        v.setApprovalStatus(identityService.isStaffOrAdmin(principal) ? "APPROVED" : "PENDING");
+        v.setStatus(principal.role() == Role.SUPER_ADMIN ? "AVAILABLE" : "PENDING_APPROVAL");
+        v.setApprovalStatus(principal.role() == Role.SUPER_ADMIN ? "APPROVED" : "PENDING");
         v.setApprovalSubmittedAt(LocalDate.now().toString());
         Object images = payload.getOrDefault("images", List.of("/images/car.svg"));
         if (!(images instanceof List<?> initial) || initial.size() > 8 ||

@@ -117,7 +117,7 @@ export interface Vehicle {
   ownerId: string;
   ownerName: string;
   status: VehicleStatus;
-  approvalStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
+  approvalStatus: 'APPROVED' | 'PENDING' | 'UNDER_REVIEW' | 'REJECTED';
   approvalSubmittedAt?: string;
   approvalReviewedAt?: string;
   approvalRejectionReason?: string;

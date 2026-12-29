@@ -29,7 +29,7 @@ export const AdminOverviewPage: React.FC = () => {
   const totalUsers = customers.length + owners.length + staff.length;
   const pendingVerifications =
     owners.filter((o) => o.verificationStatus === 'PENDING').length +
-    vehicles.filter((v) => v.approvalStatus === 'PENDING').length;
+    vehicles.filter(v => v.approvalStatus === 'PENDING' || v.approvalStatus === 'UNDER_REVIEW').length;
   const openComplaints = tickets.filter((t) => t.status === 'OPEN' || t.status === 'ESCALATED').length;
   const revenue = payments.filter((p) => p.type === 'RENTAL_PAYMENT').reduce((s, p) => s + p.amount, 0);
 
@@ -194,7 +194,8 @@ export const AdminUsersPage: React.FC = () => {
 
 export const AdminVerificationsPage: React.FC = () => {
   const { vehicles, owners, customers, addAuditLog } = useMockRepository();
-  const pendingVehicles = vehicles.filter((v) => v.approvalStatus === 'PENDING');
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const pendingVehicles = vehicles.filter(v => v.approvalStatus === 'PENDING' || v.approvalStatus === 'UNDER_REVIEW');
   const pendingOwners = owners.filter((o) => o.verificationStatus === 'PENDING');
   const pendingCustomers = customers.filter((c) => c.verificationStatus === 'PENDING');
 
@@ -209,6 +210,15 @@ export const AdminVerificationsPage: React.FC = () => {
             <div key={v.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
               <p className="font-bold">{v.name} ({v.registrationNumber})</p>
               <p className="text-slate-500">Owner: {v.ownerName} • {v.city}</p>
+              <StatusBadge status={v.approvalStatus} />
+              {v.approvalStatus === 'PENDING' && (
+                <Button size="sm" variant="outline" onClick={async () => {
+                  try { await adminService.approveVehicle(v.id, 'UNDER_REVIEW'); }
+                  catch (err) { toast.error(err instanceof Error ? err.message : 'Unable to start review'); }
+                }}>Start review</Button>
+              )}
+              <Input id={`reason-${v.id}`} label="Reason if rejecting" value={reasons[v.id] ?? ''}
+                onChange={e => setReasons({ ...reasons, [v.id]: e.target.value })} />
               <div className="flex gap-2">
                 <Button
                   size="sm"
@@ -230,7 +240,9 @@ export const AdminVerificationsPage: React.FC = () => {
                   variant="danger"
                   onClick={async () => {
                     try {
-                      await adminService.approveVehicle(v.id, 'REJECTED', 'Rejected by admin review');
+                      const reason = reasons[v.id]?.trim();
+                      if (!reason) { toast.error('Enter a rejection reason'); return; }
+                      await adminService.approveVehicle(v.id, 'REJECTED', reason);
                       toast.info(`Rejected ${v.name}`);
                     } catch (err) {
                       toast.error(err instanceof Error ? err.message : 'Unable to reject vehicle');

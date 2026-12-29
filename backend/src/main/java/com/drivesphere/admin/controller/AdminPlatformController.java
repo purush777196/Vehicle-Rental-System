@@ -325,30 +325,38 @@ public class AdminPlatformController {
     }
 
     @PatchMapping("/vehicles/{id}/approval")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'FLEET_MANAGER')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     @Transactional
     public VehicleDto approveVehicle(
             @PathVariable String id,
             @RequestBody Map<String, String> body,
             @AuthenticationPrincipal UserPrincipal actor
     ) {
-        VehicleEntity v = vehicleRepo.findById(id)
+        VehicleEntity v = vehicleRepo.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle not found"));
-        String approvalStatus = body.getOrDefault("approvalStatus", "APPROVED").toUpperCase();
-        v.setApprovalStatus(approvalStatus);
-        v.setApprovalReviewedAt(LocalDate.now().toString());
-        v.setApprovalRejectionReason(body.get("reason"));
-        if ("APPROVED".equals(approvalStatus)) {
-            v.setStatus("AVAILABLE");
-        } else if ("REJECTED".equals(approvalStatus)) {
-            v.setStatus("INACTIVE");
+        String approvalStatus = body.get("approvalStatus");
+        if (!"APPROVED".equals(approvalStatus) && !"REJECTED".equals(approvalStatus)
+                && !"UNDER_REVIEW".equals(approvalStatus)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Specify UNDER_REVIEW, APPROVED or REJECTED");
         }
+        String reason = body.get("reason");
+        if ("REJECTED".equals(approvalStatus) && (reason == null || reason.isBlank())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "A rejection reason is required");
+        }
+        v.setApprovalStatus(approvalStatus);
+        v.setApprovalReviewedAt("UNDER_REVIEW".equals(approvalStatus) ? null : LocalDate.now().toString());
+        v.setApprovalRejectionReason("REJECTED".equals(approvalStatus) ? reason.trim() : null);
+        v.setStatus(switch (approvalStatus) {
+            case "APPROVED" -> "AVAILABLE";
+            case "REJECTED" -> "INACTIVE";
+            default -> "PENDING_APPROVAL";
+        });
         VehicleEntity saved = vehicleRepo.save(v);
 
         pushNotification(v.getOwnerId(), "VEHICLE_OWNER", "Vehicle " + approvalStatus + ": " + v.getName(),
                 v.getName() + " approval status updated to " + approvalStatus + ".", "SYSTEM", "/owner/vehicles");
         auditService.record(actor, "VEHICLE_" + approvalStatus, "VEHICLE", id,
-                body.getOrDefault("reason", "Approval status updated to " + approvalStatus));
+                reason == null ? "Approval status updated to " + approvalStatus : reason);
         return mapper.toVehicleDto(saved);
     }
 
